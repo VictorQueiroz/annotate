@@ -86,14 +86,33 @@ const pause = (seconds: number) => new Promise((done) => setTimeout(done, second
 
 const by = (hand: "mouse" | "finger") => async (t: TestContext) => {
   const touch = hand === "finger";
-  // Hosted macOS uses software graphics. Keep the same touch coordinates and
-  // real-time playback assertions there; Linux and local runs also exercise 3x.
-  const deviceScaleFactor = process.env.GITHUB_ACTIONS && process.platform === "darwin" ? 1 : 3;
+  // Software graphics on hosted macOS can take longer than the entire
+  // six-second clip to dispatch a gesture. Slow the actual buffer and its
+  // media clock together. Linux and local runs exercise full speed and 3x.
+  const software = process.env.GITHUB_ACTIONS && process.platform === "darwin";
+  const deviceScaleFactor = software ? 1 : 3;
+  const rate = software ? 0.4 : 1;
   const context = await browser.newContext(
     touch
       ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor }
       : { viewport: { width: 1100, height: 800 } },
   );
+  if (rate !== 1)
+    await context.addInitScript((speed) => {
+      window.AudioContext = class extends AudioContext {
+        override get currentTime() {
+          return super.currentTime * speed;
+        }
+        override get outputLatency() {
+          return super.outputLatency * speed;
+        }
+        override createBufferSource() {
+          const source = super.createBufferSource();
+          source.playbackRate.value = speed;
+          return source;
+        }
+      };
+    }, rate);
   const page = await context.newPage(),
     cdp = await context.newCDPSession(page),
     errors: string[] = [];
@@ -202,7 +221,7 @@ const by = (hand: "mouse" | "finger") => async (t: TestContext) => {
       }
     }
     if (s.expect) {
-      const end = Date.now() + 5000;
+      const end = Date.now() + 5000 / rate;
       let now = await state();
       while (!fits(now, s.expect)) {
         assert.ok(Date.now() < end, `expected ${JSON.stringify(s.expect)}, it is ${JSON.stringify(now)}`);
@@ -238,7 +257,7 @@ const by = (hand: "mouse" | "finger") => async (t: TestContext) => {
   assert.deepEqual(errors, []);
 };
 // Keep both input profiles, but avoid competing for software rendering time
-// while the short playback fixture advances in real time on CI.
+// while the short playback fixture advances.
 await test("a recording", { timeout: 360_000 }, async (t) => {
   await t.test("by mouse", by("mouse"));
   await t.test("by finger", by("finger"));

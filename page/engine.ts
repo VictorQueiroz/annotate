@@ -58,6 +58,7 @@ export class Wave {
   #marker = 0;
   #playing = false;
   #notes = true;
+  #look: Taste["look"] = "exact";
   #viewed = "";
 
   private constructor(canvas: HTMLCanvasElement, ruler: HTMLElement, listener: Listener) {
@@ -185,6 +186,7 @@ export class Wave {
       e.draw();
       const labels = this.#labels,
         heard = this.#ear?.done,
+        look = this.#look,
         scale = this.#scale,
         view = `${e.from().toFixed(3)} ${e.to().toFixed(3)}`;
       const presented = () => {
@@ -204,6 +206,7 @@ export class Wave {
         // What is on the screen, for tests: nobody can read it from a canvas.
         const told = this.#canvas.dataset;
         told.view = view;
+        told.look = look;
         told.notes = labels.flatMap((l) => (l.color ? [l.text] : [])).join(" ");
         told.heard = heard ? "yes" : "";
       };
@@ -258,6 +261,7 @@ export class Wave {
   calm = (on: boolean) => this.#run((e) => e.calm(on));
   look({ look, notes }: Taste) {
     this.#notes = notes;
+    this.#look = look;
     this.#run((e) => e.look(LOOKS.indexOf(look), notes));
   }
   // Who decides what is on the screen is written at the head of native/src/timeline.hpp.

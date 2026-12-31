@@ -309,14 +309,21 @@ test(
 test("the looks change the picture, and are remembered", { timeout: 60_000 }, async () => {
   const { page, button, zoom, errors } = await open("tune");
   await zoom(5);
-  const seen = new Set<string>();
+  const seen = new Map<string, Buffer>();
   for (const name of ["smooth", "bars", "exact", "smooth"]) {
     await button(/^Look of the waveform/).click();
     await button(`Look of the waveform: ${name}`).waitFor();
-    await page.locator("canvas[data-moving=''][data-heard=yes]").waitFor();
-    seen.add((await page.locator("canvas").screenshot()).toString("base64"));
+    const canvas = page.locator(`canvas[data-moving=''][data-heard=yes][data-look="${name}"]`);
+    const picture = await canvas.screenshot();
+    const previous = seen.get(name);
+    if (previous) assert.ok(picture.equals(previous), "returning to the same look restores the picture");
+    seen.set(name, picture);
   }
-  assert.equal(seen.size, 3, "three looks, and the first one again is the same");
+  assert.equal(
+    new Set([...seen.values()].map((picture) => picture.toString("base64"))).size,
+    3,
+    "three distinct looks",
+  );
   await page.reload();
   await button("Look of the waveform: smooth").waitFor();
   assert.deepEqual(errors, []);

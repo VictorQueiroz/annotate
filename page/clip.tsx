@@ -1,3 +1,5 @@
+import { useEffectEvent } from "react";
+import { required } from "../src/required.ts";
 import { Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -55,11 +57,12 @@ export function Clip(props: { youtube: string; clip: [number, number]; onPlayed:
     let gone = false;
     setError("");
     const at = document.createElement("div");
-    box.current!.append(at);
+    const parent = required(box.current);
+    parent.append(at);
     api().then(
       () => {
         if (gone) return;
-        const made: Player = new window.YT!.Player(at, {
+        const made: Player = new (required(window.YT).Player)(at, {
           host: "https://www.youtube-nocookie.com",
           width: "100%",
           height: "100%",
@@ -80,7 +83,7 @@ export function Clip(props: { youtube: string; clip: [number, number]; onPlayed:
       gone = true;
       player.current?.destroy();
       player.current = null;
-      box.current?.replaceChildren();
+      parent.replaceChildren();
     };
   }, [attempt]);
 
@@ -99,20 +102,21 @@ export function Clip(props: { youtube: string; clip: [number, number]; onPlayed:
       shown.current = youtube;
     }
   }
+  const replay = useEffectEvent(play);
   useEffect(() => {
     if (!ok) return;
     setError("");
     begun.current = false;
-    if (used.current) play();
+    if (used.current) replay();
     else {
       want.current = from;
-      player.current!.cueVideoById({ videoId: youtube, startSeconds: from });
+      required(player.current).cueVideoById({ videoId: youtube, startSeconds: from });
       shown.current = youtube;
     }
     let last = from,
       then = Date.now();
     const timer = setInterval(() => {
-      const p = player.current!,
+      const p = required(player.current),
         playing = p.getPlayerState(),
         now = p.getCurrentTime();
       const end = () => {
@@ -120,7 +124,10 @@ export function Clip(props: { youtube: string; clip: [number, number]; onPlayed:
         played.current();
       };
       if (playing === 0 && begun.current && last >= to - 1) return end(); // the video itself ends with the clip
-      if (playing !== 1) return void (then = Date.now());
+      if (playing !== 1) {
+        then = Date.now();
+        return;
+      }
       setSlow(false);
       if (want.current !== null) {
         const start = want.current;

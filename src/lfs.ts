@@ -25,7 +25,7 @@ const value = (text: string, section: string, key: string) => {
   let inside = false;
   for (const line of text.split("\n")) {
     const head = /^\s*\[(.+?)\]/.exec(line);
-    if (head) inside = head[1]!.replace(/\s+/g, " ").toLowerCase() === section;
+    if (head) inside = head[1].replace(/\s+/g, " ").toLowerCase() === section;
     const found = inside && new RegExp(`^\\s*${key}\\s*=\\s*(.*?)\\s*$`, "i").exec(line);
     if (found) return found[1];
   }
@@ -124,7 +124,7 @@ export function lfs({ address, cache }: Lfs, signIn: LfsSignIn = {}): Storage {
   }
   const parse = (name: string): Pointer => {
     const [oid, size] = name.split("/");
-    return { oid: oid!, size: Number(size) };
+    return { oid: oid, size: Number(size) };
   };
   return {
     async *list() {},

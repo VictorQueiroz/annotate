@@ -1,9 +1,11 @@
+import { required } from "../src/required.ts";
 // All traces here are invented. The formats are those that the tools document, or that they were seen to write.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after } from "node:test";
+import { suite } from "./suite.ts";
 import { agreed } from "../src/agreement.ts";
 import { Backend } from "../src/backend.ts";
 import { clip, readTraces, taskOf } from "../src/trace.ts";
@@ -15,9 +17,10 @@ const json = JSON.stringify,
   short = async (text: string, name?: string) => {
     const { runs } = await read(text, name);
     assert.equal(runs.length, 1);
-    return runs[0]!.steps.map((s) => [s.kind, s.path.join("/"), s.call ?? "", s.words]);
+    return runs[0].steps.map((s) => [s.kind, s.path.join("/"), s.call ?? "", s.words]);
   };
 
+const { test, finish } = suite();
 test("OpenTelemetry: spans with steps inside are no steps, and a call is not judged twice", async () => {
   const value = (v: unknown) => ({ stringValue: typeof v === "string" ? v : json(v) }),
     span = (id: string, parent: string, start: number, attributes: Record<string, unknown>, more = {}) => ({
@@ -67,10 +70,10 @@ test("OpenTelemetry: spans with steps inside are no steps, and a call is not jud
   ]);
   const { runs, passed } = await read(text);
   assert.equal(passed, 1);
-  assert.equal(runs[0]!.id, "aa11");
-  assert.equal(runs[0]!.asked, "Weather in Paris?");
-  assert.equal(runs[0]!.steps[0]!.thought, "I need the weather.");
-  assert.equal(runs[0]!.steps[1]!.thought, "");
+  assert.equal(runs[0].id, "aa11");
+  assert.equal(runs[0].asked, "Weather in Paris?");
+  assert.equal(runs[0].steps[0].thought, "I need the weather.");
+  assert.equal(runs[0].steps[1].thought, "");
 });
 
 test("LangSmith: the order comes from the start, and an error is shown", async () => {
@@ -96,7 +99,7 @@ test("LangSmith: the order comes from the start, and an error is shown", async (
     ["tool", "search", "moon", "Error: timed out"],
     ["reply", "", "", "Far."],
   ]);
-  assert.equal((await read(text)).runs[0]!.asked, "How far is the moon?");
+  assert.equal((await read(text)).runs[0].asked, "How far is the moon?");
 });
 
 test("Langfuse: a trace with its observations, and rows of observations", async () => {
@@ -161,7 +164,7 @@ test("a reply with tags is split into its cycles", async () => {
     ["reply", "", "", "Far"],
   ]);
   assert.deepEqual(
-    (await read(text)).runs[0]!.steps.map((s) => s.thought),
+    (await read(text)).runs[0].steps.map((s) => s.thought),
     ["Look it up", "Done"],
   );
 });
@@ -185,7 +188,7 @@ test("Who&When: the answer and the blamed step stay out of the tasks", async () 
     ["message", "Orchestrator (thought)", "", "Good"],
   ]);
   const { runs } = await read(text);
-  assert.doesNotMatch(json(runs[0]!.steps.map((_, n) => taskOf(runs[0]!, n))), /SECRET/);
+  assert.doesNotMatch(json(runs[0].steps.map((_, n) => taskOf(runs[0], n))), /SECRET/);
 });
 
 test("Claude Code: what the program adds is no question, and a repeated line counts once", async () => {
@@ -216,7 +219,7 @@ test("Claude Code: what the program adds is no question, and a repeated line cou
     ["tool", "Bash", "ls", "a.txt"],
     ["reply", "", "", "One file."],
   ]);
-  assert.ok((await read(text)).runs[0]!.steps.every((s) => s.asked === "List the files"));
+  assert.ok((await read(text)).runs[0].steps.every((s) => s.asked === "List the files"));
 });
 
 test("Codex: calls and their results belong together", async () => {
@@ -239,7 +242,7 @@ test("Codex: calls and their results belong together", async () => {
     ["reply", "", "", "Fixed"],
   ]);
   const [run] = (await read(text)).runs;
-  assert.deepEqual([run!.id, run!.asked, run!.steps[0]!.thought], ["ab-1", "Fix it", "Plan"]);
+  assert.deepEqual([run.id, run.asked, run.steps[0].thought], ["ab-1", "Fix it", "Plan"]);
 });
 
 test("a session that another agent started has that agent's words as its question", async () => {
@@ -250,14 +253,14 @@ test("a session that another agent started has that agent's words as its questio
     message: { role, content },
   });
   const [run] = (await read(lines(say("user", "<task>Count</task>"), say("assistant", "3")))).runs;
-  assert.equal(run!.asked, "<task>Count</task>");
+  assert.equal(run.asked, "<task>Count</task>");
   const talk = lines(
     say("user", "<hint>x</hint>"),
     say("user", "Real"),
     say("user", "<note>y</note>"),
     say("assistant", "Yes"),
   );
-  assert.equal((await read(talk)).runs[0]!.steps[0]!.asked, "Real");
+  assert.equal((await read(talk)).runs[0].steps[0].asked, "Real");
 });
 
 test("other files are named, and broken ones are refused", async () => {
@@ -279,15 +282,17 @@ test("long texts are cut in the middle, and say so", async () => {
 test("κ is what the textbook says", async () => {
   // Cohen's own kind of table: 20 yes/yes, 5 yes/no, 10 no/yes, 15 no/no gives 0.7 and κ 0.4.
   const pairs = (n: number, a: string, b: string) => Array.from({ length: n }, (): [string, string] => [a, b]);
-  const r = agreed([...pairs(20, "y", "y"), ...pairs(5, "y", "n"), ...pairs(10, "n", "y"), ...pairs(15, "n", "n")])!;
+  const r = required(
+    agreed([...pairs(20, "y", "y"), ...pairs(5, "y", "n"), ...pairs(10, "n", "y"), ...pairs(15, "n", "n")]),
+  );
   assert.equal(r.tasks, 50);
   assert.equal(r.same, 35);
-  assert.ok(Math.abs(r.kappa!.share - 0.4) < 1e-9);
-  assert.ok(r.kappa!.low < 0.4 && r.kappa!.high > 0.4);
+  assert.ok(Math.abs(required(r.kappa).share - 0.4) < 1e-9);
+  assert.ok(required(r.kappa).low < 0.4 && required(r.kappa).high > 0.4);
   // Wilson's margin for 35 of 50, from its formula.
   assert.ok(Math.abs(r.share.low - 0.5625) < 0.001 && Math.abs(r.share.high - 0.809) < 0.001, json(r.share));
-  assert.equal(agreed(pairs(9, "y", "y"))!.kappa, null);
-  assert.equal(agreed(pairs(9, "y", "n"))!.kappa!.share, 0);
+  assert.equal(required(agreed(pairs(9, "y", "y"))).kappa, null);
+  assert.equal(required(required(agreed(pairs(9, "y", "n"))).kappa).share, 0);
   assert.equal(agreed([]), null);
 });
 
@@ -332,32 +337,37 @@ test("importing again keeps the annotations, and people are compared", async () 
           save: `${who === "a1" ? "a" : "b"}${n}`.padEnd(16, "0"),
           job: "runs",
           task,
-          material: material!,
+          material: required(material),
           annotation: { values: { step }, written: {}, plays: 0, seconds: 1 },
         });
       }
     });
   await as("a1", async (b) => {
     const off = join(top, "annotations/runs/tasks/one/00006.json");
-    writeFileSync(off, json({ ...JSON.parse(readFileSync(off, "utf8")), disabled: "Not needed" }));
+    writeFileSync(
+      off,
+      json({ ...(JSON.parse(readFileSync(off, "utf8")) as { disabled?: string }), disabled: "Not needed" }),
+    );
     const more = await b.import("runs", [
       { name: "one.json", text: talk("one", 6) },
       { name: "two.json", text: talk("two", 2) },
     ]);
     assert.deepEqual([more.runs, more.tasks], [2, 8]);
     await b.refresh();
-    assert.equal(JSON.parse(readFileSync(off, "utf8")).disabled, "Not needed");
+    assert.equal((JSON.parse(readFileSync(off, "utf8")) as { disabled?: string }).disabled, "Not needed");
     const r = b.agreement("runs");
     assert.deepEqual(r.annotators, { a1: 5, a2: 5 });
     assert.equal(r.pairs.length, 1);
-    const [on] = r.pairs[0]!.on;
-    assert.deepEqual([on!.tasks, on!.same, on!.different], [5, 4, [{ task: "one/00003", a: "right", b: "wrong" }]]);
+    const [on] = r.pairs[0].on;
+    assert.deepEqual([on.tasks, on.same, on.different], [5, 4, [{ task: "one/00003", a: "right", b: "wrong" }]]);
     // By hand: 0.8 seen, 0.6·0.4 + 0.4·0.6 = 0.48 by chance.
-    assert.ok(Math.abs(on!.kappa!.share - 0.32 / 0.52) < 1e-9);
-    const job = JSON.parse(readFileSync(join(top, "annotations/runs/job.json"), "utf8"));
+    assert.ok(Math.abs(required(on.kappa).share - 0.32 / 0.52) < 1e-9);
+    const job = JSON.parse(
+      readFileSync(join(top, "annotations/runs/job.json"), "utf8"),
+    ) as import("../src/jobs.ts").Job;
     assert.equal(job.title, "Runs");
     assert.deepEqual(
-      job.categories.map((c: { id: string }) => c.id),
+      required(job.categories).map((c: { id: string }) => c.id),
       ["one", "two"],
     );
     await assert.rejects(
@@ -382,3 +392,5 @@ test("own questions, kinds and a sample that stays the same", async () => {
     await assert.rejects(b.import("Bad", files), /small letters/);
   });
 });
+
+await finish();

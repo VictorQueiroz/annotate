@@ -1,3 +1,4 @@
+import { required } from "../src/required.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium, webkit, devices } from "playwright";
@@ -7,7 +8,7 @@ import { accept, refit, type Job } from "../src/jobs.ts";
 // WebKit with the iPhone profile is a simulator of browser behavior, not
 // iOS. Exercise both user agent surfaces and a separate Chromium regression.
 for (const browser of ["Safari", "Chrome iOS", "Chromium"] as const)
-  test(`iPhone profile: ${browser} annotates a GLB joint and motion`, { timeout: 90000 }, async (t) => {
+  await test(`iPhone profile: ${browser} annotates a GLB joint and motion`, { timeout: 90000 }, async (t) => {
     const f = await fixture();
     t.after(f.close);
     const engine = browser === "Chromium" ? await chromium.launch({ channel: "chromium" }) : await webkit.launch();
@@ -26,7 +27,7 @@ for (const browser of ["Safari", "Chrome iOS", "Chromium"] as const)
     const hud = page.locator('canvas[data-ludic="ready"]');
     await hud.waitFor();
     await hud.scrollIntoViewIfNeeded();
-    const box = (await hud.boundingBox())!;
+    const box = required(await hud.boundingBox());
     await hud.tap({ position: { x: box.width * 0.875, y: box.height * 0.5 } });
     const node = page.getByLabel("Rig node", { exact: true });
     await node.selectOption("2");
@@ -41,11 +42,21 @@ for (const browser of ["Safari", "Chrome iOS", "Chromium"] as const)
     await page.getByRole("button", { name: /End motion/ }).tap();
     await page.getByRole("button", { name: /Elbow.*trajectory.*0.500 m/ }).waitFor();
     const path = page.locator('svg polyline[stroke-dasharray="4 4"]');
-    const full = (await path.getAttribute("points"))!.split(" ");
+    const full = required(await path.getAttribute("points")).split(" ");
     const position = page.getByLabel("Position", { exact: true });
     const scrub = (value: string) =>
       position.evaluate((el, value) => {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, value);
+        (
+          (
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value") ??
+            (() => {
+              throw Error("Missing browser fixture");
+            })()
+          ).set ??
+          (() => {
+            throw Error("Missing browser fixture");
+          })()
+        ).call(el, value);
         el.dispatchEvent(new Event("input", { bubbles: true }));
       }, value);
     await scrub("0.7500004");
@@ -73,7 +84,7 @@ for (const browser of ["Safari", "Chrome iOS", "Chromium"] as const)
     await button("Play").tap();
     await button("Play").waitFor();
     assert.equal(Number(await position.inputValue()), 0.75);
-    assert.equal((await path.getAttribute("points"))!.split(" ")[0], full[4]);
+    assert.equal(required(await path.getAttribute("points")).split(" ")[0], full[4]);
     await page.getByRole("button", { name: /Elbow.*bone/ }).tap();
     assert.equal(await node.inputValue(), "2");
     assert.equal(await page.getByLabel("Rig annotation").inputValue(), "bone");
@@ -84,7 +95,7 @@ for (const browser of ["Safari", "Chrome iOS", "Chromium"] as const)
     assert.equal(partial.target?.rig?.samples[0][9], 0.125);
     assert.equal(bone.target?.rig?.samples.length, 1);
     assert.equal(bone.target?.rig?.parent, 1);
-    const rig = motion.target!.rig!;
+    const rig = required(required(motion.target).rig);
     assert.deepEqual(
       [rig.name, rig.node, rig.kind, motion.from, motion.to, rig.samples.length],
       ["Elbow", 2, "trajectory", 0, 1, 17],
@@ -92,7 +103,7 @@ for (const browser of ["Safari", "Chrome iOS", "Chromium"] as const)
     assert.deepEqual(rig.samples[0].slice(9), [0, 0.5, 0]);
     assert.deepEqual(rig.samples[16].slice(9), [0.5, 0.5, 0]);
   });
-test("rig annotations survive refitting; malformed matrices and identity are rejected", () => {
+await test("rig annotations survive refitting; malformed matrices and identity are rejected", () => {
   const task = { id: "arm", media: [{ type: "scene" as const, file: "arm.glb" }] };
   const job: Job = {
     id: "test",

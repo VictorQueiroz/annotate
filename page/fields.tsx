@@ -1,3 +1,5 @@
+import { useEffectEvent } from "react";
+import { required } from "../src/required.ts";
 import { cn } from "cn";
 import { Loader, Paperclip, Play, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -198,7 +200,7 @@ function Files(props: { field: Field; job: string; value: Attached[]; onChange: 
             type="button"
             variant="ghost"
             className="size-11"
-            aria-label={`Remove ${value[n]!.name}`}
+            aria-label={`Remove ${value[n].name}`}
             onClick={() => props.onChange(value.filter((_, i) => i !== n))}
           >
             <Trash2 />
@@ -215,7 +217,7 @@ function Files(props: { field: Field; job: string; value: Attached[]; onChange: 
             multiple
             disabled={busy > 0}
             onChange={(e) => {
-              void add([...(e.target.files ?? [])]);
+              add([...(e.target.files ?? [])]).catch(console.error);
               e.target.value = "";
             }}
           />
@@ -304,7 +306,8 @@ function Sections(props: { field: Field; value: Section[]; onChange: (v: Section
           : patch && !count
             ? "Waiting for patch"
             : null;
-  useEffect(() => around.onProblem?.(field.key, problem), [problem]);
+  const report = useEffectEvent((key: string, value: string | null) => around.onProblem?.(key, value));
+  useEffect(() => report(field.key, problem), [field.key, problem]);
   const inner = field.fields ?? [];
   return (
     <div className="space-y-3" role="group" aria-label={field.ask}>
@@ -312,7 +315,7 @@ function Sections(props: { field: Field; value: Section[]; onChange: (v: Section
       {sound && typeof sound === "object" && "url" in sound ? (
         patch ? (
           <DiffViewer
-            file={sound.blob!}
+            file={required(sound.blob)}
             label={field.ask}
             onCount={setCount}
             marks={value}
@@ -356,7 +359,7 @@ function Sections(props: { field: Field; value: Section[]; onChange: (v: Section
                         className="size-11"
                         aria-label={`Play section ${n + 1}`}
                         disabled={!player}
-                        onClick={() => (look(n), player!.play(s.from, s.to))}
+                        onClick={() => (look(n), required(player).play(s.from, s.to))}
                       >
                         <Play />
                       </Button>
@@ -385,7 +388,7 @@ function Sections(props: { field: Field; value: Section[]; onChange: (v: Section
                 </div>
                 {comment && (
                   <p role="note" className="rounded-md bg-mark px-2 py-1 text-sm">
-                    This part has changed: {comment.what!.join(", and ")}.
+                    This part has changed: {required(comment.what).join(", and ")}.
                   </p>
                 )}
                 {on && field.regions && (

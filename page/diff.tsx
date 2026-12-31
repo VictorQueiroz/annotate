@@ -1,3 +1,5 @@
+import { useEffectEvent } from "react";
+import { required } from "../src/required.ts";
 // Reusable read-only surface. The host owns annotations and their editing UI.
 import { useEffect, useRef, useState } from "react";
 import address from "./diff.wasm?url";
@@ -33,7 +35,7 @@ async function open(file: Blob) {
     bytes("/Mono.ttf"),
     file.arrayBuffer(),
   ]);
-  const e = (await WebAssembly.instantiate(module)).exports as unknown as Diff;
+  const e = (await WebAssembly.instantiate(module)).exports as WebAssembly.Exports & Diff;
   e._initialize();
   for (const source of [font, data]) {
     const ptr = e.reserve(source.byteLength, source === font);
@@ -60,7 +62,7 @@ export function DiffViewer(props: Props) {
     fail(false);
     start(undefined);
     onCount?.(0);
-    void open(file)
+    open(file)
       .then((d) => {
         if (!gone) {
           setDoc(d);
@@ -73,15 +75,15 @@ export function DiffViewer(props: Props) {
     return () => {
       gone = true;
     };
-  }, [file]);
+  }, [file, onCount]);
   const count = doc?.count ?? 0;
   const height = Math.min(limit, count * H),
     width = Math.min(limit, 84 + (doc?.e.columns() ?? 0) * 8);
   useEffect(() => {
     if (!doc) return;
-    const host = box.current!,
-      canvas = surface.current!,
-      ctx = canvas.getContext("2d", { alpha: false })!;
+    const host = required(box.current),
+      canvas = required(surface.current),
+      ctx = required(canvas.getContext("2d", { alpha: false }));
     const { e } = doc;
     // Merge coverage once per edit, not per scroll or per visible row.
     const spans: Range[] = [];
@@ -151,14 +153,17 @@ export function DiffViewer(props: Props) {
       resize.disconnect();
       host.removeEventListener("scroll", update);
     };
-  }, [doc, marks, selected, anchor]);
+  }, [doc, marks, selected, anchor, count, height, width]);
   function jump(n: number) {
     const host = box.current;
     if (host) host.scrollTop = Math.round(Math.max(0, n * H - host.clientHeight / 3) / view.current.scale);
   }
-  useEffect(() => {
+  const reveal = useEffectEvent(() => {
     const r = marks?.[selected ?? -1];
     if (r) jump(r.from);
+  });
+  useEffect(() => {
+    reveal();
   }, [request, doc]);
   if (error) return <p role="alert">Cannot open this patch. Check the file and reload.</p>;
   if (!doc) return <p role="status">Indexing patch…</p>;

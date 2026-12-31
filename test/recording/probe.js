@@ -1,9 +1,13 @@
 // Runs inside the page, in a browser and in the Mac app's web view. It only reads the page and says where things are.
 // Hands are moved from outside, with the real events of each system.
-const canvas = document.querySelector("canvas"),
+const canvas = /** @type {HTMLCanvasElement & {seen?:Set<string>,watch?:MutationObserver}} */ (
+    document.querySelector("canvas")
+  ),
   button = (name) => document.querySelector(`button[aria-label=${JSON.stringify(name)}]`);
 const seconds = (label) => {
-  const text = document.querySelector(`input[aria-label=${JSON.stringify(label)}]`)?.value;
+  const text = /** @type {HTMLInputElement|null} */ (
+    document.querySelector(`input[aria-label=${JSON.stringify(label)}]`)
+  )?.value;
   return text && text.split(":").reduce((sum, part) => sum * 60 + +part, 0);
 };
 const probe = {

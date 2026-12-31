@@ -1,3 +1,4 @@
+import { required } from "../src/required.ts";
 import type { Surface } from "./device";
 import type { Strokes } from "./strokes";
 // The other side of native/src/web.cpp: what the engine asks of a browser, and what it offers. The engine is C++.
@@ -128,24 +129,24 @@ export class Wave {
   #browser(): Env {
     return {
       samples: (channel, from, at, count) =>
-        this.#sound!.copyFromChannel(new Float32Array(this.#e.memory.buffer, at, count), channel!, from),
+        required(this.#sound).copyFromChannel(new Float32Array(this.#e.memory.buffer, at, count), channel, from),
       label: (x, seconds, step) =>
-        this.#labels.push({ x: x! / this.#scale, y: 0, text: clock(seconds!, step), color: "" }),
+        this.#labels.push({ x: x / this.#scale, y: 0, text: clock(seconds, step), color: "" }),
       name: (x, y, pitch) =>
         this.#labels.push({
-          x: x! / this.#scale,
-          y: y! / this.#scale,
-          text: `${NAMES[pitch! % 12]}${Math.floor(pitch! / 12) - 1}`,
-          color: this.#css.get(`note ${pitch!}`) ?? "",
+          x: x / this.#scale,
+          y: y / this.#scale,
+          text: `${NAMES[pitch % 12]}${Math.floor(pitch / 12) - 1}`,
+          color: this.#css.get(`note ${pitch}`) ?? "",
         }),
       event: (kind, index, from, to) => {
         const l = this.#listener;
-        if (kind === 0) l.seek(from!);
-        else if (kind === 1) l.select(index!);
-        else if (kind === 2) l.live({ from: from!, to: to! });
+        if (kind === 0) l.seek(from);
+        else if (kind === 1) l.select(index);
+        else if (kind === 2) l.live({ from: from, to: to });
         else {
           l.live(null);
-          if (kind === 3) l.done(index!, from!, to!);
+          if (kind === 3) l.done(index, from, to);
         }
       },
     };
@@ -189,9 +190,9 @@ export class Wave {
       const presented = () => {
         const spans = this.#ruler.children as HTMLCollectionOf<HTMLElement>;
         while (spans.length < labels.length) this.#ruler.append(document.createElement("span"));
-        while (spans.length > labels.length) spans[spans.length - 1]!.remove();
+        while (spans.length > labels.length) spans[spans.length - 1].remove();
         labels.forEach(({ x, y, text, color }, n) => {
-          const s = spans[n]!;
+          const s = spans[n];
           if (s.textContent !== text) s.textContent = text;
           if (s.style.color !== color) s.style.color = color;
           s.toggleAttribute("data-note", !!color);
@@ -233,7 +234,7 @@ export class Wave {
   colors(all: Record<Color, string>) {
     const swatch = document.createElement("canvas");
     swatch.width = swatch.height = 1;
-    const one = swatch.getContext("2d", { willReadFrequently: true })!;
+    const one = required(swatch.getContext("2d", { willReadFrequently: true }));
     this.#run((e) =>
       COLORS.forEach((name, n) => {
         this.#css.set(name, all[name]);
@@ -241,7 +242,7 @@ export class Wave {
         one.fillStyle = all[name];
         one.fillRect(0, 0, 1, 1);
         const [r, g, b, a] = one.getImageData(0, 0, 1, 1).data;
-        e.color(n, (r! | (g! << 8) | (b! << 16) | (a! << 24)) >>> 0);
+        e.color(n, (r | (g << 8) | (b << 16) | (a << 24)) >>> 0);
       }),
     );
   }
@@ -329,7 +330,7 @@ async function peaksOf(sound: AudioBuffer, gone: AbortSignal): Promise<ArrayBuff
     await Promise.all(sent);
     return await ask("peaks", { id });
   } catch (e) {
-    void ask("forget", { id });
+    ask("forget", { id }).catch(console.error);
     throw e;
   }
 }

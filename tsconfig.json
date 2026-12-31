@@ -14,7 +14,7 @@
     "erasableSyntaxOnly": true,
     "allowImportingTsExtensions": true,
     "jsx": "react-jsx",
-    "types": ["node", "vite/client"],
+    "types": ["node", "vite/client", "@webgpu/types"],
     "paths": { "@/*": ["./page/*"] }
   },
   "include": ["src", "page", "test", "native/*.ts", "vite.config.ts"]

@@ -13,13 +13,13 @@ const fields: Field[] = [
   { key: "notes", type: "sections", ask: "Review", fields: [{ key: "why", type: "text", ask: "Comment" }] },
 ];
 const module = new WebAssembly.Module(readFileSync(new URL("../page/diff.wasm", import.meta.url)));
-test("patch boundaries are integers; FreeType reactor is current and needs no host", () => {
+await test("patch boundaries are integers; FreeType reactor is current and needs no host", () => {
   assert.deepEqual(WebAssembly.Module.imports(module), []);
   assert.equal(new TextDecoder().decode(WebAssembly.Module.customSections(module, "sources")[0]), sources());
   assert.throws(() => accept({ fields }, task, { values: { notes: [{ from: 0.5, to: 1 }] } }), /integer/);
 });
 
-test("20 MiB patch: viewport-sized paint, horizontal and vertical end jumps, saved range", async (t) => {
+await test("20 MiB patch: viewport-sized paint, horizontal and vertical end jumps, saved range", async (t) => {
   const folder = mkdtempSync(join(tmpdir(), "annotate-diff-"));
   const dir = join(folder, "review");
   mkdirSync(dir);
@@ -61,11 +61,29 @@ test("20 MiB patch: viewport-sized paint, horizontal and vertical end jumps, sav
   await canvas.waitFor();
   const report = await canvas.evaluate(async (el) => {
     const canvas = el as HTMLCanvasElement,
-      host = canvas.parentElement!.parentElement!;
+      host =
+        (
+          canvas.parentElement ??
+          (() => {
+            throw Error("Missing browser fixture");
+          })()
+        ).parentElement ??
+        (() => {
+          throw Error("Missing browser fixture");
+        })();
     const next = () =>
       new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     const pixels = () =>
-      new Set(new Uint32Array(canvas.getContext("2d")!.getImageData(170, 0, 300, 48).data.buffer)).size;
+      new Set(
+        new Uint32Array(
+          (
+            canvas.getContext("2d") ??
+            (() => {
+              throw Error("Missing browser fixture");
+            })()
+          ).getImageData(170, 0, 300, 48).data.buffer,
+        ),
+      ).size;
     host.scrollLeft = host.scrollWidth;
     await next();
     const colors = pixels();
@@ -101,7 +119,9 @@ test("20 MiB patch: viewport-sized paint, horizontal and vertical end jumps, sav
   await t.test("round trip", async () => {
     for (let i = 0; i < 100 && !(existsSync(files) && readdirSync(files).length); i++)
       await new Promise((r) => setTimeout(r, 50));
-    const saved = JSON.parse(readFileSync(join(files, readdirSync(files)[0]), "utf8"));
+    const saved = JSON.parse(readFileSync(join(files, readdirSync(files)[0]), "utf8")) as {
+      values: { notes: import("../src/jobs.ts").Section[] };
+    };
     const [note] = saved.values.notes;
     assert.deepEqual([note.from, note.to, note.values.why], [count - 3, count, "check the tail"]);
   });

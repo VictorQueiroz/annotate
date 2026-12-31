@@ -1,3 +1,4 @@
+import { required } from "../src/required.ts";
 // Asks worker.ts for heavy work. Where a browser allows no workers, the page does it itself.
 import address from "./engine.wasm?url";
 import { worker as local, type Job, type Jobs } from "./jobs";
@@ -33,7 +34,7 @@ async function open(): Promise<Ask> {
     return (job, what) => new Promise((next) => setTimeout(next)).then(() => does[job](what as never) as never);
   }
   w.onmessage = ({ data }: MessageEvent<{ id: number; got: never; error?: string }>) => {
-    const { done, fail } = waiting.get(data.id)!;
+    const { done, fail } = required(waiting.get(data.id));
     waiting.delete(data.id);
     if (data.error === undefined) done(data.got);
     else fail(new Error(data.error));
@@ -54,4 +55,6 @@ export const ask: Ask = async (job, what, give) => {
   return (await asked)(job, what, give);
 };
 /** Begins early, so that all of it is there when the server is away. */
-export const begin = () => void ask("forget", { id: 0 }).catch(() => {});
+export const begin = () => {
+  ask("forget", { id: 0 }).catch(() => {});
+};

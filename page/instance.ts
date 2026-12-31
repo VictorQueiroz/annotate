@@ -54,8 +54,9 @@ export interface Engine {
 }
 export type Env = Record<string, (...n: number[]) => unknown>;
 export async function instance(module: WebAssembly.Module, env: Env = {}): Promise<Engine> {
-  const wanted = WebAssembly.Module.imports(module).map((i) => [i.name, env[i.name] ?? (() => 0)]),
-    e = (await WebAssembly.instantiate(module, { env: Object.fromEntries(wanted) })).exports as unknown as Engine;
+  const wanted = WebAssembly.Module.imports(module).map((i) => [i.name, env[i.name] ?? (() => 0)] as const),
+    e = (await WebAssembly.instantiate(module, { env: Object.fromEntries(wanted) })).exports as WebAssembly.Exports &
+      Engine;
   e._initialize();
   return e;
 }

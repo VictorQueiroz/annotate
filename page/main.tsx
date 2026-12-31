@@ -1,3 +1,5 @@
+import { useEffectEvent } from "react";
+import { required } from "../src/required.ts";
 import { Check, ChevronLeft, ChevronRight, CircleHelp, CloudOff, Loader, RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -54,7 +56,9 @@ function Steps({ job }: { job: JobInfo }) {
             type="button"
             className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-accent"
             style={{ paddingLeft: `${c.path.split("/").length * 1.25 - 0.75}rem` }}
-            onClick={() => begin(job.id, { category: c.path })}
+            onClick={() => {
+              begin(job.id, { category: c.path }).catch(console.error);
+            }}
           >
             <span className="flex-1">{c.title}</span>
             {c.annotated === c.tasks && <Check aria-label="Finished" className="size-4 text-primary" />}
@@ -84,14 +88,21 @@ function JobCard({ job }: { job: JobInfo }) {
             <Button
               key={a.id}
               className="h-auto min-h-12 w-full text-base"
-              onClick={() => begin(job.id, { audit: a.id })}
+              onClick={() => {
+                begin(job.id, { audit: a.id }).catch(console.error);
+              }}
             >
               Check the model ({a.annotated} of {a.tasks})
             </Button>
           ))}
         <Progress aria-label="Annotated" value={job.tasks ? (100 * annotated) / job.tasks : 100} />
         {job.tasks ? (
-          <Button className="h-12 w-full text-base" onClick={() => begin(job.id)}>
+          <Button
+            className="h-12 w-full text-base"
+            onClick={() => {
+              begin(job.id).catch(console.error);
+            }}
+          >
             {!annotated ? "Start" : open ? "Continue" : "Review the annotations"} ({annotated} of {job.tasks})
           </Button>
         ) : (
@@ -123,7 +134,9 @@ function Place({ job, path }: { job: JobInfo; path: string }) {
   return (
     <div className="space-y-1">
       <p className="text-sm font-medium text-primary">{all.map((c) => c.title).join(" › ")}</p>
-      {all.at(-1)?.intro && <p className="text-sm whitespace-pre-line text-muted-foreground">{all.at(-1)!.intro}</p>}
+      {all.at(-1)?.intro && (
+        <p className="text-sm whitespace-pre-line text-muted-foreground">{required(all.at(-1)).intro}</p>
+      )}
     </div>
   );
 }
@@ -196,32 +209,35 @@ function JobView({ job, id, audit }: { job: JobInfo; id: string; audit?: string 
   // What the person said about the task before it changed. They decide whether it still helps.
   const reopened = d?.reopened?.at;
   useEffect(() => {
-    if (d && reopened)
-      historyOf(d).then(
+    if (d?.job && d.id && reopened)
+      historyOf({ job: d.job, id: d.id }).then(
         ([p]) => p && setLast(p),
         () => {},
       );
-  }, [job.id, id, reopened, d?.material]);
+  }, [job.id, id, reopened, d?.material, d?.job, d?.id]);
   const replaced = !!d?.task && !!d.reopened && last?.task === id && !last.current && !!last.seen?.files.length;
   useEffect(() => {
-    if (!replaced || d.files.join() === last.seen!.files.join()) return;
+    if (!replaced || d.files.join() === required(last.seen).files.join()) return;
     let gone = false;
     const { save, seen } = last,
-      done = (comments: Comment[]) => gone || setFound({ save, material: d.material!, comments });
-    compare(d, { ...seen!, save }).then(done, () => done([]));
+      done = (comments: Comment[]) => gone || setFound({ save, material: required(d.material), comments });
+    compare(d, { ...required(seen), save }).then(done, () => done([]));
     return () => {
       gone = true;
     };
-  }, [replaced, last?.save, d?.material]);
+  }, [replaced, last, d]);
   // An annotation from the Mac app, or from a page that was closed too soon, has no prints yet.
   const bare = d?.annotation && !d.annotation.printed ? d.annotation : null;
-  useEffect(() => {
-    if (bare) print(d!, job.fields, bare).catch(() => {});
-  }, [bare?.save]);
+  const printMissing = useEffectEvent(() => {
+    if (bare) print(required(d), job.fields, bare).catch(() => {});
+  });
+  useEffect(() => printMissing(), [bare?.save]);
   useEffect(() => {
     scrollTo(0, 0);
-    void open(job.id, id, audit);
-    return () => void close();
+    open(job.id, id, audit).catch(console.error);
+    return () => {
+      close();
+    };
   }, [job.id, id, audit]);
   if (!d)
     return (
@@ -242,7 +258,7 @@ function JobView({ job, id, audit }: { job: JobInfo; id: string; audit?: string 
     draft = draftOf(job.id, id),
     mine = draft?.material === d.material;
   const comments = found?.save === last?.save && found?.material === d.material ? found?.comments : undefined,
-    other = replaced && d.files.join() !== last!.seen!.files.join();
+    other = replaced && d.files.join() !== required(last.seen).files.join();
   const list = (all: string[]) => all.map((c) => <p key={c}>{c}.</p>);
   const earlier =
     draft && !mine
@@ -264,20 +280,22 @@ function JobView({ job, id, audit }: { job: JobInfo; id: string; audit?: string 
         : undefined;
   const to = (task: string) => go(job.id, task, ...(audit ? [audit] : []));
   function save(annotation: Annotation, next: boolean) {
-    submit(d!, annotation);
+    submit(required(d), annotation);
     if (!next) return;
     const open = nextOpen(job.id, id, audit);
     if (open) return to(open);
     // This annotation may have opened a task that had to wait for it.
     const here = location.hash;
-    void settled()
+    settled()
       .then((yes) => (yes ? begin(job.id, { audit, onlyOpen: true }) : Promise.reject(new Error("offline"))))
-      .catch(() => void (location.hash === here && go()));
+      .catch(() => {
+        location.hash === here && go();
+      });
   }
   const step = (by: number) => {
     const other = by < 0 ? d.before : d.after;
     return (
-      <Button variant="ghost" className="h-11" disabled={!other} onClick={() => to(other!)}>
+      <Button variant="ghost" className="h-11" disabled={!other} onClick={() => to(required(other))}>
         {by < 0 && <ChevronLeft />} {by < 0 ? "Previous" : "Next"} {by > 0 && <ChevronRight />}
       </Button>
     );
@@ -307,7 +325,7 @@ function JobView({ job, id, audit }: { job: JobInfo; id: string; audit?: string 
       {!d.disabled && d.waiting[0] !== undefined && (
         <div role="status" className="space-y-2 rounded-lg border border-primary px-3 py-2 text-sm">
           <p>Another task comes first. What you say there may matter here.</p>
-          <Button variant="outline" className="h-11 w-full" onClick={() => to(d.waiting[0]!)}>
+          <Button variant="outline" className="h-11 w-full" onClick={() => to(d.waiting[0])}>
             Open it
           </Button>
         </div>
@@ -428,4 +446,4 @@ function App() {
 }
 
 start();
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(required(document.getElementById("root"))).render(<App />);

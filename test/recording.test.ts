@@ -1,3 +1,4 @@
+import { required } from "../src/required.ts";
 // Does everything in recording/scenarios.json in a browser: with a mouse on a wide page, and with a finger on a phone.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -75,11 +76,11 @@ const fits = (s: State, e: Expected) =>
   (!e.marker || within(s.marker, e.marker)) &&
   (e.lost === undefined || e.lost === s.lost) &&
   (!e.pictures || within(s.pictures, e.pictures)) &&
-  (!e.view || e.view.every((r, i) => within(s.view[i]!, r))) &&
+  (!e.view || e.view.every((r, i) => within(s.view[i], r))) &&
   (!e.span || within(s.view[1] - s.view[0], e.span)) &&
   (!e.sections ||
     (e.sections.length === s.sections.length &&
-      e.sections.every((want, n) => want.every((r, i) => within(s.sections[n]![i]!, r))))) &&
+      e.sections.every((want, n) => want.every((r, i) => within(s.sections[n][i], r))))) &&
   (e.playing === undefined || e.playing === s.playing);
 const pause = (seconds: number) => new Promise((done) => setTimeout(done, seconds * 1000));
 
@@ -151,7 +152,7 @@ const by = (hand: "mouse" | "finger") => async (t: TestContext) => {
     if (s.press || s.drag || s.scroll || s.pinch || s.reload) await settled();
     if (!s.expect && !s.still) await ask("count()");
     if (s.resize) {
-      const { width, height } = page.viewportSize()!;
+      const { width, height } = required(page.viewportSize());
       full ||= width;
       await page.setViewportSize({ width: Math.round(full * s.resize), height });
     }
@@ -184,7 +185,7 @@ const by = (hand: "mouse" | "finger") => async (t: TestContext) => {
       await page.mouse.wheel(...s.scroll);
     }
     if (s.pinch) {
-      const p = await point([s.at!, "wave"]);
+      const p = await point([required(s.at), "wave"]);
       if (touch)
         for (const [type, apart] of [
           ["touchStart", 30],
@@ -238,7 +239,7 @@ const by = (hand: "mouse" | "finger") => async (t: TestContext) => {
 };
 // Keep both input profiles, but avoid competing for software rendering time
 // while the short playback fixture advances in real time on CI.
-test("a recording", { timeout: 360_000 }, async (t) => {
+await test("a recording", { timeout: 360_000 }, async (t) => {
   await t.test("by mouse", by("mouse"));
   await t.test("by finger", by("finger"));
 });

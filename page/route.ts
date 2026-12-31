@@ -13,7 +13,7 @@ export interface Filter {
 function read(): { parts: string[]; filter: Filter } {
   const [path, query] = location.hash.slice(1).split("?");
   return {
-    parts: path!.split("/").slice(1).map(decodeURIComponent),
+    parts: path.split("/").slice(1).map(decodeURIComponent),
     filter: Object.fromEntries(new URLSearchParams(query)),
   };
 }
@@ -40,7 +40,9 @@ export function filterList(job: string, f: Filter) {
   history.replaceState(null, "", listHash(job, f));
   dispatchEvent(new HashChangeEvent("hashchange"));
 }
-export const keepList = (job: string, f: Filter) => void lists.set(job, f);
+export const keepList = (job: string, f: Filter) => {
+  lists.set(job, f);
+};
 
 /** Opens the first task that has no annotation, or the first of all. */
 export async function begin(job: string, o: { audit?: string; category?: string; onlyOpen?: boolean } = {}) {

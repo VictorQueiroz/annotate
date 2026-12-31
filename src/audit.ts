@@ -36,11 +36,11 @@ export function chances(confidences: Float64Array, budget: number, even = 0.5): 
       others = 0;
     for (let i = 0; i < n; i++)
       if (out[i] === 1) left--;
-      else ((doubts += doubt[i]!), others++);
+      else ((doubts += doubt[i]), others++);
     const base = (even * left) / others;
     scale = doubts ? ((1 - even) * left) / doubts : 0;
     const rest = doubts ? base : left / others;
-    for (let i = 0; i < n; i++) if (out[i] !== 1) out[i] = Math.min(1, rest + scale * doubt[i]!);
+    for (let i = 0; i < n; i++) if (out[i] !== 1) out[i] = Math.min(1, rest + scale * doubt[i]);
     now = 0;
     for (const c of out) if (c === 1) now++;
   }

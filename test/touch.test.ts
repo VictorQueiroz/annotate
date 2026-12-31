@@ -1,10 +1,12 @@
+import { required } from "../src/required.ts";
 // Whose a finger is on the waveform: the page's, which scrolls, or the waveform's. In a browser that sees a phone.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after } from "node:test";
+import { suite } from "./suite.ts";
 import { chromium } from "playwright";
 
 const folder = mkdtempSync(join(tmpdir(), "annotate-touch-"));
@@ -22,6 +24,7 @@ const link = await new Promise<string>((done, fail) => {
   });
 });
 const browser = await chromium.launch({ channel: "chromium" });
+const { test, finish } = suite();
 after(async () => {
   await browser.close();
   await new Promise((done) => (server.once("exit", done), server.kill()));
@@ -42,11 +45,11 @@ async function open() {
   await page.locator("canvas[data-heard]").waitFor();
   await page.locator("canvas").evaluate((c) => c.scrollIntoView({ block: "center" }));
   const wait = (ms: number) => page.waitForTimeout(ms);
-  const box = (await page.locator("canvas").boundingBox())!;
+  const box = required(await page.locator("canvas").boundingBox());
   /** Goes through points, each as a part of the width and pixels from the top. `hold` is the rest before the first move. */
   async function finger(points: [number, number][], hold = 0) {
     const at = ([x, y]: [number, number]) => ({ x: box.x + x * box.width, y: box.y + y, id: 0 });
-    let last = at(points[0]!);
+    let last = at(points[0]);
     const send = (type: "touchStart" | "touchMove" | "touchEnd", p?: typeof last) =>
       cdp.send("Input.dispatchTouchEvent", { type, touchPoints: p ? [p] : [] });
     await send("touchStart", last);
@@ -161,7 +164,7 @@ for (const api of ["auto", "webgl2", "webgl", "no-instancing"] as const)
           for (const { prototype } of [HTMLCanvasElement, OffscreenCanvas]) {
             prototype.getContext = new Proxy(prototype.getContext, {
               apply(target, canvas, args) {
-                return args[0] === "webgl2" ? null : Reflect.apply(target, canvas, args);
+                return args[0] === "webgl2" ? null : (Reflect.apply(target, canvas, args) as RenderingContext | null);
               },
             });
           }
@@ -169,7 +172,9 @@ for (const api of ["auto", "webgl2", "webgl", "no-instancing"] as const)
           const proto = WebGLRenderingContext.prototype;
           proto.getExtension = new Proxy(proto.getExtension, {
             apply(target, context, args) {
-              return args[0] === "ANGLE_instanced_arrays" ? null : Reflect.apply(target, context, args);
+              return args[0] === "ANGLE_instanced_arrays"
+                ? null
+                : (Reflect.apply(target, context, args) as object | null);
             },
           });
         }
@@ -180,7 +185,12 @@ for (const api of ["auto", "webgl2", "webgl", "no-instancing"] as const)
     await canvas.waitFor({ timeout: 8000 });
     const [backend, pixels] = await canvas.evaluate((el) => {
       const c = el as HTMLCanvasElement,
-        rgba = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+        rgba = (
+          c.getContext("2d") ??
+          (() => {
+            throw Error("Missing browser fixture");
+          })()
+        ).getImageData(0, 0, c.width, c.height).data;
       return [c.dataset.renderer, rgba.filter((alpha, i) => i % 4 === 3 && alpha > 0).length] as const;
     });
     assert.ok(backend && pixels > 100, JSON.stringify({ backend, pixels }));
@@ -203,15 +213,32 @@ test("a lost WebGPU waveform redraws on a fresh WebGL device", async (t) => {
   await page.goto(`${new URL("/", link)}?app#/sounds/s1`);
   const c = page.locator("canvas[data-view]");
   if ((await c.getAttribute("data-renderer")) !== "webgpu") return t.skip("no WebGPU");
-  await page.evaluate(() => (window as Window & { lose?: () => void }).lose!());
+  await page.evaluate(() =>
+    (
+      (window as Window & { lose?: () => void }).lose ??
+      (() => {
+        throw Error("Missing browser fixture");
+      })()
+    )(),
+  );
   await page.waitForFunction(() => {
-    const c = document.querySelector<HTMLCanvasElement>("canvas[data-view]")!;
+    const c =
+      document.querySelector<HTMLCanvasElement>("canvas[data-view]") ??
+      (() => {
+        throw Error("Missing browser fixture");
+      })();
     return (
       c.dataset.renderer?.startsWith("webgl") &&
-      c
-        .getContext("2d")!
+      (
+        c.getContext("2d") ??
+        (() => {
+          throw Error("Missing browser fixture");
+        })()
+      )
         .getImageData(0, 0, c.width, c.height)
         .data.some((v, i) => i % 4 === 3 && v > 0)
     );
   });
 });
+
+await finish();

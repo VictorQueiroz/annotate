@@ -1,10 +1,12 @@
+import { required } from "../src/required.ts";
 // Drives the page at phone size against the invented job in fixture/, with a server of its own.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after } from "node:test";
+import { suite } from "./suite.ts";
 import { chromium } from "playwright";
 
 const jobs = mkdtempSync(join(tmpdir(), "annotate-"));
@@ -16,7 +18,7 @@ const annotations = () => {
     const at = join(jobs, "demo/annotations");
     return readdirSync(at)
       .sort()
-      .map((f) => JSON.parse(readFileSync(join(at, f), "utf8")));
+      .map((f) => JSON.parse(readFileSync(join(at, f), "utf8")) as import("../src/jobs.ts").Saved);
   } catch {
     return [];
   }
@@ -37,15 +39,16 @@ async function serve() {
     ],
     { env: { ...process.env, ANNOTATE_HOME: home } },
   );
-  server.stderr!.pipe(process.stderr);
-  for await (const text of server.stdout!) {
+  required(server.stderr).pipe(process.stderr);
+  for await (const text of required(server.stdout)) {
     const link = String(text).match(/http:\S+/)?.[0];
     if (link) return link.replace(/\/\/[^:]+/, "//localhost");
   }
   throw new Error("the server did not start");
 }
-const stopped = () => new Promise((done) => (server!.once("exit", done), server!.kill()));
+const stopped = () => new Promise((done) => (required(server).once("exit", done), required(server).kill()));
 const browser = await chromium.launch({ channel: "chromium" });
+const { test, finish } = suite();
 after(async () => {
   await browser.close();
   await stopped();
@@ -142,9 +145,13 @@ test("annotations are saved, kept while offline, changed and resumed", { timeout
   await status("Saved");
   await page.waitForFunction(() => !document.querySelector("header")?.textContent?.includes("Saving"));
   const [name] = readdirSync(join(at, "annotations"));
-  const text = readFileSync(join(at, "annotations", name!), "utf8");
-  assert.deepEqual(JSON.parse(text).values, { words: "A box", good: "yes", more: "" });
-  for (let i = 0; !existsSync(join(far, "words/annotations", name!)); i++) {
+  const text = readFileSync(join(at, "annotations", name), "utf8");
+  assert.deepEqual((JSON.parse(text) as import("../src/jobs.ts").Saved).values, {
+    words: "A box",
+    good: "yes",
+    more: "",
+  });
+  for (let i = 0; !existsSync(join(far, "words/annotations", name)); i++) {
     assert.ok(i < 50, "the annotation reaches the remote");
     await new Promise((done) => setTimeout(done, 100));
   }
@@ -234,7 +241,7 @@ test("sections of a recording are marked, kept, checked and opened again", { tim
     ],
   };
   // The question about sections needs a recording in every task.
-  (job.tasks[0] as any).media = [{ type: "audio", file: "media/a.wav" }];
+  Object.assign(job.tasks[0], { media: [{ type: "audio", file: "media/a.wav" }] });
   writeFileSync(join(at, "job.json"), JSON.stringify(job));
 
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -247,7 +254,14 @@ test("sections of a recording are marked, kept, checked and opened again", { tim
   const saved = () => {
     try {
       const all = readdirSync(join(at, "annotations")).sort();
-      return all.map((f) => JSON.parse(readFileSync(join(at, "annotations", f), "utf8")));
+      return all.map(
+        (f) =>
+          JSON.parse(readFileSync(join(at, "annotations", f), "utf8")) as {
+            task: string;
+            material: string;
+            values: { turns: import("../src/jobs.ts").Section[]; proof: { name: string }[] };
+          },
+      );
     } catch {
       return [];
     }
@@ -277,9 +291,18 @@ test("sections of a recording are marked, kept, checked and opened again", { tim
     await tap("Show all");
     await rest();
     return canvas.evaluate((c: HTMLCanvasElement) => {
-      const two = new OffscreenCanvas(c.width, c.height).getContext("2d")!;
+      const two =
+        new OffscreenCanvas(c.width, c.height).getContext("2d") ??
+        (() => {
+          throw Error("Missing browser fixture");
+        })();
       // WebGL keeps a picture only for the frame that drew it, so this asks for one and reads it in the same frame.
-      document.querySelector<HTMLElement>("[aria-label='Show all']")!.click();
+      (
+        document.querySelector<HTMLElement>("[aria-label='Show all']") ??
+        (() => {
+          throw Error("Missing browser fixture");
+        })()
+      ).click();
       return new Promise<number[]>((done) =>
         requestAnimationFrame(() => {
           two.drawImage(c, 0, 0);
@@ -287,7 +310,7 @@ test("sections of a recording are marked, kept, checked and opened again", { tim
             out: number[] = [];
           for (let x = 0; x < c.width; x++) {
             let n = 0;
-            for (let y = 24; y < c.height / 2 - 8; y++) if (data[(y * c.width + x) * 4 + 3]! > 150) n++;
+            for (let y = 24; y < c.height / 2 - 8; y++) if (data[(y * c.width + x) * 4 + 3] > 150) n++;
             out.push(n);
           }
           done(out);
@@ -314,7 +337,7 @@ test("sections of a recording are marked, kept, checked and opened again", { tim
   // A section is drawn, moved at its edge, typed and marked while listening.
   const drag = async (from: number, to: number) => {
     // A tap on something further down may have moved the page.
-    const box = (await canvas.boundingBox())!,
+    const box = required(await canvas.boundingBox()),
       x = (s: number) => box.x + (s / 8) * box.width,
       y = box.y + 70;
     await page.mouse.move(x(from), y);
@@ -325,7 +348,7 @@ test("sections of a recording are marked, kept, checked and opened again", { tim
   };
   const time = (which: string) => page.getByLabel(which).inputValue();
   await drag(5, 7);
-  const near = (text: string, s: number) => assert.ok(Math.abs(+text.split(":")[1]! - s) < 0.05, `${text} is ${s}`);
+  const near = (text: string, s: number) => assert.ok(Math.abs(+text.split(":")[1] - s) < 0.05, `${text} is ${s}`);
   near(await time("Start of section 1"), 5);
   near(await time("End of section 1"), 7);
   await drag(7, 6);
@@ -354,7 +377,7 @@ test("sections of a recording are marked, kept, checked and opened again", { tim
   /** The first and the last time on the ruler. */
   const ruler = async () => {
     const all = await page.locator("canvas + div span:not([data-note])").allTextContents();
-    return [all[0]!, all.at(-1)!].map((t) => +t.split(":")[1]!) as [number, number];
+    return [all[0], required(all.at(-1))].map((t) => +t.split(":")[1]) as [number, number];
   };
   await page.waitForTimeout(900);
   assert.ok((await ruler())[1] < 5, `the view is at the sound, and ends at ${await ruler()}`);
@@ -385,7 +408,7 @@ test("sections of a recording are marked, kept, checked and opened again", { tim
   const [one] = saved();
   assert.equal(one.task, "one");
   assert.deepEqual(
-    one.values.turns.map((s: any) => [s.to === 2.25 || Math.abs(s.to - 6) < 0.05, s.values.who]),
+    one.values.turns.map((s) => [s.to === 2.25 || Math.abs(s.to - 6) < 0.05, s.values.who]),
     [
       [true, "a"],
       [true, "b"],
@@ -427,7 +450,7 @@ test("sections of a recording are marked, kept, checked and opened again", { tim
   await page.keyboard.press("End");
   await page.keyboard.press("m");
   await tap("Ben");
-  (job.tasks[0] as any).note = "Also the short ones.";
+  Object.assign(job.tasks[0], { note: "Also the short ones." });
   writeFileSync(join(at, "job.json"), JSON.stringify(job));
   await page.getByText("This task has changed since you began it.").waitFor({ timeout: 15_000 });
   await tap("Start from what you had");
@@ -444,7 +467,7 @@ test("sections of a recording are marked, kept, checked and opened again", { tim
   await page.route("**/media/0*", async (route) => {
     const r = await route.fetch(),
       body = await r.body();
-    body[body.length - 1]! ^= 1;
+    body[body.length - 1] ^= 1;
     await route.fulfill({ response: r, body });
   });
   await page.goto(`${link}#/sounds/one`);
@@ -593,7 +616,7 @@ const api = async (path: string, body?: object, headers: Record<string, string> 
     headers: { authorization: `Bearer ${readFileSync(join(home, "key"), "utf8").trim()}`, ...headers },
     ...(body && { body: JSON.stringify(body) }),
   });
-  return { status: r.status, body: (await r.json()) as any };
+  return { status: r.status, body: (await r.json()) as { material: string; error: string } };
 };
 
 test("the API is closed to other pages and to people without the key", { timeout: 20_000 }, async () => {
@@ -609,7 +632,7 @@ test("the API is closed to other pages and to people without the key", { timeout
 
 test("an annotation to a changed or removed job is refused after a reconnect", { timeout: 20_000 }, async () => {
   const file = join(jobs, "demo/job.json"),
-    job = JSON.parse(readFileSync(file, "utf8")),
+    job = JSON.parse(readFileSync(file, "utf8")) as { tasks: object[] },
     { material } = (await api("jobs/demo/tasks/d1")).body,
     annotation = { values: { statement: "draft" }, written: {}, plays: 0, seconds: 1 };
   const ask = (save: string) => api("annotations", { save, job: "demo", task: "d1", material, annotation });
@@ -630,3 +653,5 @@ test("an annotation to a changed or removed job is refused after a reconnect", {
   assert.match(gone.body.error, /no longer exists/);
   assert.equal(annotations().length, before);
 });
+
+await finish();

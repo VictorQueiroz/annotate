@@ -1,3 +1,4 @@
+import { required } from "../src/required.ts";
 import { useEffect, useRef, useState } from "react";
 import { createUI, Button, Text, View, type UIRoot } from "ludic-canvas";
 import type { Marker } from "./geometry";
@@ -20,8 +21,8 @@ export function Toolbar({ actions }: { actions: Action[] }) {
     const fallback = () => {
       if (!controller.signal.aborted) fail(true);
     };
-    void createUI({
-      canvas: canvas.current!,
+    createUI({
+      canvas: required(canvas.current),
       renderer: "auto",
       textSelection: false,
       signal: controller.signal,

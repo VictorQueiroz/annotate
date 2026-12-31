@@ -1,3 +1,4 @@
+import { required } from "../src/required.ts";
 // Makes the prints of what a person annotated, and compares them when a file has changed. The page does it because a
 // browser can decode every image, recording and video that it can show. src/prints.ts has the part that needs no screen.
 import type { Detail } from "../src/api";
@@ -25,7 +26,7 @@ const WHOLE: Region = { x: 0, y: 0, width: 1, height: 1 };
 /** How much shorter or longer a file may be when it is only saved again. Compressed sounds are filled up at the end. */
 const LENGTH = 0.3;
 
-const square = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+const square = required(document.createElement("canvas").getContext("2d", { willReadFrequently: true }));
 /** How a region of a picture looks. */
 function look(from: HTMLVideoElement | HTMLImageElement, region: Region, cells: number): string {
   const video = from instanceof HTMLVideoElement,
@@ -95,7 +96,7 @@ class Reader {
   constructor(d: Detail) {
     this.#d = d;
   }
-  #type = (n: number) => this.#d.task!.media![n]!.type;
+  #type = (n: number) => required(required(this.#d.task).media)[n].type;
   #once<T>(all: Map<number, Promise<T>>, n: number, make: (url: string) => Promise<T>) {
     let known = all.get(n);
     if (!known) all.set(n, (known = fileOf(this.#d, n).then((f) => make(f.url))));
@@ -121,7 +122,7 @@ class Reader {
   /** Prints a part. With `like`, in the same way as an earlier print of it. */
   async print(part: Part, like?: Print): Promise<Print> {
     const { media: n, region = WHOLE } = part,
-      out: Print = { ...part, sum: this.#d.files[n]! };
+      out: Print = { ...part, sum: this.#d.files[n] };
     if (this.#type(n) === "patch" || this.#type(n) === "scene" || this.#type(n) === "resource") return out;
     if (this.#type(n) === "image")
       return { ...out, looks: [{ at: 0, look: look(await this.image(n), region, CELLS.image) }] };
@@ -148,7 +149,9 @@ class Reader {
         looks: [],
         sound: [],
         ...(old.long !== undefined && now.long !== undefined && now.long < to - LENGTH && { gone: true }),
-        ...(old.to === undefined && old.long !== undefined && now.long! > old.long + LENGTH && { longer: true }),
+        ...(old.to === undefined &&
+          old.long !== undefined &&
+          required(now.long) > old.long + LENGTH && { longer: true }),
       };
     for (const [i, before] of (old.looks ?? []).entries()) {
       const after = now.looks?.[i];
@@ -169,7 +172,7 @@ class Reader {
     return out;
   }
   close() {
-    for (const e of this.#eyes.values()) void e.then((e) => e.close()).catch(() => {});
+    for (const e of this.#eyes.values()) e.then((e) => e.close()).catch(() => {});
   }
 }
 
@@ -190,7 +193,7 @@ export async function print(d: Detail, fields: Field[], said: Said & { save: str
     const r = new Reader(d),
       parts: Print[] = [];
     try {
-      for (const p of partsOf(fields, d.task!, said)) {
+      for (const p of partsOf(fields, required(d.task), said)) {
         parts.push(await r.print(p));
         await pause();
       }
@@ -220,8 +223,8 @@ const few = (all: string[]) =>
 export function place(r: Region): string {
   if (r.width * r.height > 0.5) return "nearly everywhere";
   const third = (from: number, size: number) => Math.min(2, Math.floor((from + size / 2) * 3)),
-    y = ["top", "middle", "bottom"][third(r.y, r.height)]!,
-    x = ["left", "middle", "right"][third(r.x, r.width)]!;
+    y = ["top", "middle", "bottom"][third(r.y, r.height)],
+    x = ["left", "middle", "right"][third(r.x, r.width)];
   return x === y ? "in the middle" : x === "middle" ? `at the ${y}` : y === "middle" ? `at the ${x}` : `at the ${y} ${x}`; // prettier-ignore
 }
 const around = (all: Region[]): Region => {
@@ -269,10 +272,10 @@ export const compare = (d: Detail, before: { task: Task; files: string[]; save: 
       ),
       r = new Reader(d),
       out: Comment[] = [],
-      now = d.task!.media ?? [];
+      now = required(d.task).media ?? [];
     try {
       for (const old of parts ?? []) {
-        const was = before.task.media![old.media]!,
+        const was = required(before.task.media)[old.media],
           same = now.findIndex((m) => m.file === was.file && m.type === was.type),
           n = same < 0 && now[old.media]?.type === was.type ? old.media : same;
         // One that is gone is in the list of changes already.
@@ -280,7 +283,7 @@ export const compare = (d: Detail, before: { task: Task; files: string[]; save: 
         const several = now.filter((m) => m.type === was.type).length > 1,
           part = { ...old, media: n },
           who = old.section
-            ? `Section ${old.section} (${clock(old.from!, 0.1)} to ${clock(old.to!, 0.1)})`
+            ? `Section ${old.section} (${clock(required(old.from), 0.1)} to ${clock(required(old.to), 0.1)})`
             : `The ${NAMES[was.type]}${several ? ` “${was.file}”` : ""}`;
         const what = await r.compare(part, old).then(
           (found) => words(was.type, part, found),
@@ -296,7 +299,7 @@ export const compare = (d: Detail, before: { task: Task; files: string[]; save: 
 /** The comments as sentences. Those without a difference share one. */
 export function sentences(all: Comment[]): string[] {
   const same = all.filter((c) => c.what && !c.what.length),
-    lower = (s: string) => (s.startsWith("Section") ? s : s[0]!.toLowerCase() + s.slice(1));
+    lower = (s: string) => (s.startsWith("Section") ? s : s[0].toLowerCase() + s.slice(1));
   return [
     ...all.flatMap((c) => (c.what?.length ? [`${c.who}: ${c.what.join(", and ")}`] : [])),
     ...all.flatMap((c) => (c.what ? [] : [`${c.who} could not be compared`])),

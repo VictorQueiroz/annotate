@@ -1,19 +1,22 @@
+import { required } from "../src/required.ts";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after } from "node:test";
+import { suite } from "./suite.ts";
 import { Backend } from "../src/backend.ts";
 
 const cwd = mkdtempSync(join(tmpdir(), "annotate-cli-")),
   env = { ...process.env, ANNOTATE_HOME: join(cwd, "home") },
   cli = join(import.meta.dirname, "../dist/cli.js"),
   fixture = join(import.meta.dirname, "../fixture");
+const { test, finish } = suite();
 after(() => rmSync(cwd, { recursive: true }));
 const run = (...args: string[]) => {
   const { status, stdout, stderr } = spawnSync(process.execPath, [cli, ...args], { cwd, env, encoding: "utf8" });
-  return { status, stderr, stdout, json: () => JSON.parse(stdout) };
+  return { status, stderr, stdout, json: <T = unknown>() => JSON.parse(stdout) as T };
 };
 async function annotation(task: string, value: string, annotator = "a1") {
   const backend = await Backend.open({ folder: join(cwd, "annotations"), home: join(cwd, "home"), annotator });
@@ -25,7 +28,7 @@ async function annotation(task: string, value: string, annotator = "a1") {
     save,
     job: "demo",
     task,
-    material: material!,
+    material: required(material),
     annotation: { values, written: {}, plays: 1, seconds: 1 },
   });
   backend.store.close();
@@ -40,14 +43,14 @@ test("wrong usage and missing things have their own exit codes", () => {
   assert.equal(run("sync").status, 2);
   const none = run("status", "--json");
   assert.equal(none.status, 1);
-  assert.match(JSON.parse(none.stderr).error, /no folder/);
+  assert.match((JSON.parse(none.stderr) as { error: string }).error, /no folder/);
   assert.match(run("guide").stdout, /job\.json/);
 });
 
 test("the job in the guide is right", () => {
   const guide = readFileSync(join(import.meta.dirname, "../GUIDE.md"), "utf8");
   mkdirSync(join(cwd, "guide/photos/media"), { recursive: true });
-  writeFileSync(join(cwd, "guide/photos/job.json"), guide.match(/```json\n(\{\n  "id"[\s\S]*?)```/)![1]!);
+  writeFileSync(join(cwd, "guide/photos/job.json"), required(guide.match(/```json\n(\{\n  "id"[\s\S]*?)```/))[1]);
   writeFileSync(join(cwd, "guide/photos/media/041.jpg"), "x");
   const checked = run("check", "--folder", "guide");
   assert.equal(checked.status, 0, checked.stdout);
@@ -59,8 +62,12 @@ test("jobs are checked, followed and read", async () => {
   writeFileSync(join(cwd, "annotations/bad/job.json"), `{"id":"bad"}`);
   const checked = run("check", "--json");
   assert.equal(checked.status, 1);
-  assert.deepEqual(checked.json().jobs, ["demo"]);
-  assert.ok(checked.json().problems["bad/job.json"].includes("job.title is missing"));
+  assert.deepEqual(checked.json<{ jobs: string[]; problems: Record<string, string[]> }>().jobs, ["demo"]);
+  assert.ok(
+    checked
+      .json<{ jobs: string[]; problems: Record<string, string[]> }>()
+      .problems["bad/job.json"].includes("job.title is missing"),
+  );
   assert.match(run("wait", "bad").stderr, /job.title is missing/);
   rmSync(join(cwd, "annotations/bad"), { recursive: true });
 
@@ -69,19 +76,20 @@ test("jobs are checked, followed and read", async () => {
   await annotation("d1", "draft");
   await annotation("d1", "cant_tell");
   await annotation("d1", "draft", "a2");
-  const [status] = run("status", "--json").json().jobs;
+  const [status] = run("status", "--json").json<{ jobs: { open: string[]; annotators: Record<string, number> }[] }>()
+    .jobs;
   assert.deepEqual(status.open, ["d3"]);
   assert.deepEqual(status.annotators, { a1: 2, a2: 1 });
   const of = (...args: string[]) =>
     run("annotations", "demo", ...args)
-      .json()
-      .map((x: any) => `${x.task} ${x.annotator} ${x.values.statement}`);
+      .json<(import("../src/jobs.ts").Saved & { counts: boolean })[]>()
+      .map((x) => `${x.task} ${x.annotator} ${x.values.statement}`);
   assert.deepEqual(of(), ["d1 a1 cant_tell", "d1 a2 draft", "d2 a1 draft"]);
   assert.deepEqual(of("--annotator", "a2"), ["d1 a2 draft"]);
   assert.equal(
     run("annotations", "demo", "--all")
-      .json()
-      .filter((x: any) => !x.counts).length,
+      .json<(import("../src/jobs.ts").Saved & { counts: boolean })[]>()
+      .filter((x) => !x.counts).length,
     1,
   );
 
@@ -106,7 +114,7 @@ test("a disabled task is not waited for", async () => {
   put([{ id: "i", disabled: "It is too dark" }]);
   assert.equal(all("wait", "pics", "--timeout", "0").status, 0);
   assert.match(all("status").stdout, /0 of 0, 1 disabled/);
-  assert.equal(all("tasks", "pics").json()[0].disabled, "It is too dark");
+  assert.equal(all("tasks", "pics").json<import("../src/jobs.ts").Task[]>()[0].disabled, "It is too dark");
   assert.deepEqual(all("tasks", "pics", "--open").json(), []);
 });
 
@@ -141,8 +149,8 @@ test("the steps of an agent are imported, and people are compared", async () => 
   assert.equal(run("import", "steps", "agent/none", ...folder).status, 1);
   const done = run("import", "steps", "agent/traces", "--json", ...folder);
   assert.equal(done.status, 0, done.stderr);
-  assert.equal(done.json().tasks, 2);
-  assert.match(done.json().unknown[0], /other\.json$/);
+  assert.equal(done.json<{ tasks: number; unknown: string[] }>().tasks, 2);
+  assert.match(done.json<{ tasks: number; unknown: string[] }>().unknown[0], /other\.json$/);
   assert.equal(run("check", ...folder).status, 0);
   const nobody = run("agreement", "steps", ...folder);
   assert.equal(nobody.status, 3);
@@ -155,7 +163,13 @@ test("the steps of an agent are imported, and people are compared", async () => 
     await b.refresh();
     const { material } = await b.detail("steps", "run-1/00001"),
       annotation = { values: { step }, written: {}, plays: 0, seconds: 1 };
-    await b.save({ save: who.repeat(8), job: "steps", task: "run-1/00001", material: material!, annotation });
+    await b.save({
+      save: who.repeat(8),
+      job: "steps",
+      task: "run-1/00001",
+      material: required(material),
+      annotation,
+    });
     b.store.close();
   }
   const compared = run("agreement", "steps", ...folder);
@@ -174,10 +188,12 @@ test("settings come from annotate.json, and sync conflicts have their own exit c
   writeFileSync(far, readFileSync(far, "utf8") + "\n\n");
   const conflict = run("sync", "--json");
   assert.equal(conflict.status, 4);
-  assert.deepEqual(conflict.json().conflicts, ["demo/job.json"]);
+  assert.deepEqual(conflict.json<{ conflicts: string[] }>().conflicts, ["demo/job.json"]);
   assert.equal(run("sync", "--prefer", "local").status, 0);
   assert.equal(readFileSync(job, "utf8"), readFileSync(far, "utf8"));
   writeFileSync(file, JSON.stringify({ remoet: "x" }));
   assert.match(run("status").stderr, /unknown setting: remoet/);
   rmSync(file);
 });
+
+await finish();

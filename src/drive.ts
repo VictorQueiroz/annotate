@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { createSign } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -17,6 +18,9 @@ function google() {
       await readFile(file, "utf8").catch(() => {
         throw new Error(`no Google credentials at ${file}. Set GOOGLE_APPLICATION_CREDENTIALS`);
       }),
+    ) as { token_uri?: string } & (
+      | { type: "service_account"; client_email: string; private_key: string }
+      | { type: "authorized_user"; client_id: string; client_secret: string; refresh_token: string }
     );
     const now = Math.floor(Date.now() / 1000),
       server = c.token_uri ?? "https://oauth2.googleapis.com/token";
@@ -144,7 +148,7 @@ export function drive(url: URL): Storage {
       );
       const body = data as Uint8Array<ArrayBuffer>,
         headers = { "content-type": "application/octet-stream" };
-      const r = await call(`write ${name}`, start.headers.get("location")!, { method: "PUT", body, headers });
+      const r = await call(`write ${name}`, required(start.headers.get("location")), { method: "PUT", body, headers });
       const made = (await r.json()) as { id: string; md5Checksum: string };
       files.set(name, made.id);
       return made.md5Checksum;

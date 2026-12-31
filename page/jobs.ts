@@ -1,3 +1,4 @@
+import { required } from "../src/required.ts";
 // The heavy work on a recording. It runs beside the page, in worker.ts, so that nothing of it ever holds up a picture.
 import { hand, instance, type Engine } from "./instance";
 
@@ -29,7 +30,7 @@ export function worker(module: WebAssembly.Module) {
   const found: Found[] = [],
     recordings = new Map<number, { e: Engine; channels: number }>(),
     common = instance(module, {
-      found: (from, to, pitch, strength) => found.push({ from: from!, to: to!, pitch: pitch!, strength: strength! }),
+      found: (from, to, pitch, strength) => found.push({ from: from, to: to, pitch: pitch, strength: strength }),
     });
   const does: { [J in Job]: (what: Jobs[J][0]) => Promise<Jobs[J][1]> } = {
     async sha256(file) {
@@ -57,7 +58,7 @@ export function worker(module: WebAssembly.Module) {
       if (e) e.read(channel, hand(e, data) / 4);
     },
     async peaks({ id }) {
-      const { e, channels } = recordings.get(id)!;
+      const { e, channels } = required(recordings.get(id));
       recordings.delete(id);
       e.finish();
       return Array.from(
@@ -71,10 +72,10 @@ export function worker(module: WebAssembly.Module) {
     async notes({ channels, rate, before, length }) {
       const e = await common,
         [all, ...others] = channels;
-      for (const o of others) for (let i = 0; i < o.length; i++) all![i]! += o[i]!;
-      if (others.length) for (let i = 0; i < all!.length; i++) all![i]! /= channels.length;
+      for (const o of others) for (let i = 0; i < o.length; i++) all[i] += o[i];
+      if (others.length) for (let i = 0; i < all.length; i++) all[i] /= channels.length;
       found.length = 0;
-      e.listen(hand(e, all!) / 4, rate, before, length);
+      e.listen(hand(e, all) / 4, rate, before, length);
       return [...found];
     },
   };

@@ -1,3 +1,4 @@
+import { required } from "../src/required.ts";
 import type { Frame } from "./geometry";
 import type { Strokes } from "./strokes";
 export interface Surface<T = Frame> {
@@ -44,12 +45,16 @@ function encode(frame: Frame | Strokes, w: number, h: number, id: symbol) {
   return packet.toBase64();
 }
 export async function openSurface<T extends Frame | Strokes>(
-  screen: HTMLCanvasElement,
+  screen: Pick<HTMLCanvasElement, "width" | "height" | "dataset"> & {
+    getContext(
+      type: "2d",
+    ): Pick<CanvasRenderingContext2D, "putImageData" | "globalCompositeOperation" | "drawImage"> | null;
+  },
   fail: (message: string) => void,
   pipeline: Pipeline<T>,
   redraw?: () => void,
 ): Promise<Surface<T>> {
-  const out = screen.getContext("2d")!;
+  const out = required(screen.getContext("2d"));
   const native = (window as Window & { webkit?: { messageHandlers?: { vulkan?: Native } } }).webkit?.messageHandlers
     ?.vulkan;
   let closed = false,
@@ -87,7 +92,7 @@ export async function openSurface<T extends Frame | Strokes>(
           canvas.addEventListener("webglcontextrestored", restore);
           let replacement: Surface<T> | undefined,
             recovering = false;
-          void device.lost
+          device.lost
             ?.then(async () => {
               if (closed) return;
               recovering = true;
@@ -145,7 +150,7 @@ export async function openSurface<T extends Frame | Strokes>(
         h = screen.height;
       pending = undefined;
       try {
-        const pixels = await native!.postMessage(encode(current, w, h, id));
+        const pixels = await required(native).postMessage(encode(current, w, h, id));
         if (!closed && w === screen.width && h === screen.height) {
           out.putImageData(new ImageData(new Uint8ClampedArray(Uint8Array.fromBase64(pixels).buffer), w, h), 0, 0);
           if ("strokes" in current) current.presented();
@@ -173,7 +178,7 @@ export async function openSurface<T extends Frame | Strokes>(
       // its stroke buffer before the current readback completes.
       pending = busy && "strokes" in v ? { ...v, strokes: v.strokes.slice() } : v;
       if (!busy)
-        void present().catch((e) => {
+        present().catch((e) => {
           if (!closed) fail(String(e));
         });
     },

@@ -1,4 +1,5 @@
-/// <reference types="@webgpu/types" />
+import { required } from "../src/required.ts";
+
 import type { Frame } from "./geometry";
 import vert from "../native/vulkan/mesh.vert?raw";
 import frag from "../native/vulkan/mesh.frag?raw";
@@ -19,12 +20,12 @@ function glSurface(canvas: Canvas, version: "webgl2" | "webgl"): Surface {
   const gl = canvas.getContext(version, { antialias: false }) as WebGLRenderingContext;
   if (!gl) throw Error(version);
   function program(v: string, f: string) {
-    const p = gl.createProgram()!;
+    const p = gl.createProgram();
     for (const [kind, source] of [
       [gl.VERTEX_SHADER, v],
       [gl.FRAGMENT_SHADER, f],
     ] as const) {
-      const shader = gl.createShader(kind)!;
+      const shader = required(gl.createShader(kind));
       gl.shaderSource(shader, source.replace("#version 450", "#define WEB 1"));
       gl.compileShader(shader);
       if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
@@ -281,8 +282,8 @@ async function gpuSurface(canvas: Canvas): Promise<Surface> {
           device.createBindGroup({
             layout: binding,
             entries: [
-              { binding: 0, resource: image!.createView() },
-              { binding: 1, resource: { buffer: blocks!, size: 176 } },
+              { binding: 0, resource: required(image).createView() },
+              { binding: 1, resource: { buffer: required(blocks), size: 176 } },
               { binding: 2, resource: key.createView() },
             ],
           }),
@@ -312,7 +313,7 @@ async function gpuSurface(canvas: Canvas): Promise<Surface> {
             },
           ],
           depthStencilAttachment: {
-            view: (peel ? scratch! : depth).createView(),
+            view: (peel ? required(scratch) : depth).createView(),
             depthClearValue: 1,
             depthLoadOp: loadOp,
             depthStoreOp: peel ? "discard" : "store",

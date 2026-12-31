@@ -70,10 +70,12 @@ struct Stream {
       Size k = 0;
       for (auto map : m.maps()) {
         auto wrap = [](int mode) { return mode == 33071 ? 1 : mode == 33648 ? 2 : 0; };
-        if (auto* img = map->image)
-          b.maps[k] = {float(img->offset % width), float(img->offset / width),
+        if (auto* img = map->image) {
+          const auto row = img->offset / width;
+          b.maps[k] = {float(img->offset % width), float(row),
                        float(img->width * 8 + wrap(map->s) + (map->nearest ? 4 : 0)),
                        float(img->height * 8 + wrap(map->t))};
+        }
         ++k;
       }
       blocks.push_back(b);

@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 // Imports the sessions of Claude Code by themselves, for a project where somebody turned that on.
 // Claude Code calls `annotate hook session` when a session ends. It gives a hook little time and a session can be large, so
 // the import happens in a process of its own, which goes on when Claude Code is gone.
@@ -45,7 +46,7 @@ const settingsOf = (project: string) => join(project, ".claude/settings.local.js
 
 async function read(file: string): Promise<Settings> {
   const text = await readFile(file, "utf8").catch((e) => {
-    if (e.code !== "ENOENT") throw e;
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     return "";
   });
   if (!text.trim()) return {};
@@ -153,14 +154,25 @@ export interface HookStatus {
 }
 export async function hookStatus(project: string, home: string): Promise<HookStatus> {
   const h = await ours(project),
-    gone = h && [h.command!, h.args![0]!].find((f) => !existsSync(f)),
+    gone = h && [required(h.command), required(h.args)[0]].find((f) => !existsSync(f)),
     db = await log(home);
   const latest = db
     .prepare("SELECT at, job, session, result, ok FROM took WHERE project = ? ORDER BY rowid DESC LIMIT 5")
     .all(project)
-    .map((r) => ({ ...r, ok: !!r.ok })) as unknown as Took[];
+    .map((r): Took => ({
+      at: String(r.at),
+      job: String(r.job),
+      session: String(r.session),
+      result: String(r.result),
+      ok: !!r.ok,
+    }));
   db.close();
-  return { on: !!h, ...(h && { job: h.args![3], options: h.args!.slice(5) }), ...(gone && { gone }), latest };
+  return {
+    on: !!h,
+    ...(h && { job: required(h.args)[3], options: required(h.args).slice(5) }),
+    ...(gone && { gone }),
+    latest,
+  };
 }
 async function log(home: string) {
   await mkdir(home, { recursive: true });

@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { flat, modern, optionsOf, recording, type Category, type Field, type Job, type Task } from "./jobs.ts";
 
 type Check = (v: unknown, at: string, wrong: (at: string, why: string) => void) => void;
@@ -103,7 +104,10 @@ const shape = object({
 function unique(names: string[], what: string, found: string[]) {
   const seen = new Set<string>();
   for (const n of names) {
-    if (seen.has(n)) return void found.push(`two ${what} share the name "${n}"`);
+    if (seen.has(n)) {
+      found.push(`two ${what} share the name "${n}"`);
+      return;
+    }
     seen.add(n);
   }
 }
@@ -184,7 +188,7 @@ export function relationMistakes(tasks: Iterable<Pick<Task, "id" | "relations">>
     const free = [...behind.keys()].filter((id) => !waits.get(id));
     for (const id of free)
       for (const next of behind.get(id) ?? []) {
-        waits.set(next, waits.get(next)! - 1);
+        waits.set(next, required(waits.get(next)) - 1);
         if (!waits.get(next)) free.push(next);
       }
     const stuck = [...waits]

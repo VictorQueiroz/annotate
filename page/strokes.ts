@@ -1,3 +1,4 @@
+import { required } from "../src/required.ts";
 import vert from "../native/vulkan/stroke.vert?raw";
 import frag from "../native/vulkan/stroke.frag?raw";
 import wgsl from "../native/vulkan/stroke.wgsl?raw";
@@ -10,12 +11,12 @@ export function glStrokes(canvas: Canvas, version: GLVersion): Surface<Strokes> 
     premultipliedAlpha: true,
   }) as WebGLRenderingContext;
   if (!gl) throw Error(version);
-  const program = gl.createProgram()!;
+  const program = gl.createProgram();
   for (const [kind, source] of [
     [gl.VERTEX_SHADER, vert],
     [gl.FRAGMENT_SHADER, frag],
   ] as const) {
-    const s = gl.createShader(kind)!;
+    const s = required(gl.createShader(kind));
     gl.shaderSource(s, source.replace("#version 450", "#define WEB 1"));
     gl.compileShader(s);
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS))
@@ -43,7 +44,7 @@ export function glStrokes(canvas: Canvas, version: GLVersion): Surface<Strokes> 
     for (let i = 1; i <= 3; i++) {
       gl.enableVertexAttribArray(i);
       if (core) core.vertexAttribDivisor(i, 1);
-      else angle!.vertexAttribDivisorANGLE(i, 1);
+      else required(angle).vertexAttribDivisorANGLE(i, 1);
     }
   }
   gl.enable(gl.BLEND);
@@ -58,7 +59,7 @@ export function glStrokes(canvas: Canvas, version: GLVersion): Surface<Strokes> 
       if (instanced) {
         gl.bufferData(gl.ARRAY_BUFFER, strokes, gl.STREAM_DRAW);
         if (core) core.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, strokes.length / 24);
-        else angle!.drawArraysInstancedANGLE(gl.TRIANGLE_STRIP, 0, 4, strokes.length / 24);
+        else required(angle).drawArraysInstancedANGLE(gl.TRIANGLE_STRIP, 0, 4, strokes.length / 24);
       } else {
         const data = new Float32Array(strokes.buffer, strokes.byteOffset, strokes.byteLength / 4);
         for (let i = 0; i < data.length; i += 6) {

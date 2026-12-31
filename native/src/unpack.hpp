@@ -128,7 +128,7 @@ inline bool draco_mesh(cgltf_primitive& p) {
   auto* indices = reinterpret_cast<uint32_t*>(dense(*p.indices));
   if (!indices) return false;
   for (Size f = 0; f < mesh.num_faces(); ++f)
-    for (auto point : mesh.face(draco::FaceIndex(f))) *indices++ = point.value();
+    for (const auto& point : mesh.face(draco::FaceIndex(f))) *indices++ = point.value();
   for (Size i = 0; i < d.attributes_count; ++i) {
     auto& entry = d.attributes[i];
     const auto* attribute = mesh.GetAttributeByUniqueId(reinterpret_cast<uintptr_t>(entry.data) - 1);

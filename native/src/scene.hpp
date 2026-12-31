@@ -267,7 +267,8 @@ class Scene {
       put(x + 0.5, middle - up, x + 0.5, middle - down, 1, Color::loud);
   }
   void outline(const Recording& r, double middle, double height, double width, double scale) {
-    const auto blocks = static_cast<double>((r.samples + Peaks::block - 1) / Peaks::block);
+    const auto count = (r.samples + Peaks::block - 1) / Peaks::block;
+    const auto blocks = static_cast<double>(count);
     const double tall = r.loudest > 0 ? height / static_cast<double>(r.loudest) : height;
     shapes_.clear();
     for (double x = 0; x < width; ++x) {

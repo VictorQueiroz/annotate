@@ -1,3 +1,4 @@
+import { required } from "../src/required.ts";
 // The backend without its server: the index, large jobs, downloads on demand, labels, audits and reports.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -6,12 +7,14 @@ import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { after, test } from "node:test";
+import { after } from "node:test";
+import { suite } from "./suite.ts";
 import { Backend, type BackendOptions } from "../src/backend.ts";
 import { openStorage } from "../src/storage.ts";
 
 const top = mkdtempSync(join(tmpdir(), "annotate-backend-")),
   closing: (() => void)[] = [];
+const { test, finish } = suite();
 after(() => {
   closing.forEach((c) => c());
   rmSync(top, { recursive: true });
@@ -20,8 +23,10 @@ const write = (name: string, value: unknown) => {
   mkdirSync(dirname(join(top, name)), { recursive: true });
   writeFileSync(join(top, name), typeof value === "string" ? value : JSON.stringify(value));
 };
-const listen = async (answer: RequestListener) => {
-  const server = createServer(answer);
+const listen = async (answer: (...args: Parameters<RequestListener>) => Promise<unknown>) => {
+  const server = createServer((r, w) => {
+    answer(r, w).catch((e: Error) => w.destroy(e));
+  });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   closing.push(() => (server.closeAllConnections(), server.close()));
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -49,7 +54,7 @@ async function annotation(b: Backend, job: string, task: string, value: string) 
     save,
     job,
     task,
-    material: material!,
+    material: required(material),
     annotation: { values: { tone: value }, written: {}, plays: 0, seconds: 1 },
   });
 }
@@ -74,7 +79,7 @@ test("a person's latest annotation counts, only for what they saw, and the index
   write("one/j/job.json", job("another text"));
   await b.refresh();
   assert.deepEqual(values(), ["b good"]);
-  assert.deepEqual(b.overview().jobs[0]!.annotated, 1);
+  assert.deepEqual(b.overview().jobs[0].annotated, 1);
   assert.deepEqual(
     (await b.page("j", { show: "open" }, 0, 10)).rows.map((r) => r.id),
     ["a"],
@@ -105,7 +110,7 @@ test("files from before version 0.3 are read as they are, and their annotations 
   write("old/k/tasks/2.json", { title: "new" });
   const b = await open("old");
   assert.deepEqual([...b.store.problems()], []);
-  assert.equal((await b.detail("j", "a")).annotation!.values.tone, "good");
+  assert.equal(required((await b.detail("j", "a")).annotation).values.tone, "good");
   assert.equal((await b.first("j")).id, "b");
   assert.deepEqual(
     (await b.page("k", {}, 0, 9)).rows.map((r) => [r.id, r.title]),
@@ -136,14 +141,14 @@ test("a changed question or file opens its task again, and the history says why"
   let d = await b.detail("j", "a");
   assert.equal(d.annotation, null);
   assert.deepEqual([d.given, d.reopened], [1, { at: first.at, changes: ["The question was “Tone?”"] }]);
-  assert.equal(b.overview().jobs[0]!.annotated, 0);
+  assert.equal(b.overview().jobs[0].annotated, 0);
   const changed = async () => (await b.page("j", { show: "changed" }, 0, 9)).rows.map((r) => [r.id, r.changed]);
-  assert.equal(b.overview().jobs[0]!.changed, 1);
+  assert.equal(b.overview().jobs[0].changed, 1);
   assert.deepEqual(await changed(), [["a", true]]);
   assert.deepEqual((await b.page("j", { show: "changed", search: "nothing" }, 0, 9)).rows, []);
   const second = await annotation(b, "j", "a", "bad");
 
-  assert.equal(b.overview().jobs[0]!.changed, 0);
+  assert.equal(b.overview().jobs[0].changed, 0);
   assert.deepEqual(await changed(), []);
 
   write("history/j/media/a.wav", "other sound");
@@ -158,18 +163,22 @@ test("a changed question or file opens its task again, and the history says why"
   assert.equal(d.files[0], createHash("sha256").update("other sound").digest("hex"));
   const past = await b.history("j", "a");
   assert.deepEqual(
-    past.map((p) => [p.values.tone, p.current, p.seen!.fields[0]!.ask, p.changes.length]),
+    past.map((p) => [p.values.tone, p.current, required(p.seen).fields[0].ask, p.changes.length]),
     [
       ["bad", false, "Which tone?", 1],
       ["good", false, "Tone?", 2],
     ],
   );
   write("history/j/media/a.wav", "first sound");
-  assert.equal((await b.detail("j", "a")).annotation!.values.tone, "bad", "it counts again for the same content");
+  assert.equal(
+    required((await b.detail("j", "a")).annotation).values.tone,
+    "bad",
+    "it counts again for the same content",
+  );
 
   // Files that somebody changed by hand are not shown as the person's.
   const [name] = readdirSync(join(top, "history/j/annotations")).sort().slice(-1),
-    text = readFileSync(join(top, "history/j/annotations", name!), "utf8");
+    text = readFileSync(join(top, "history/j/annotations", name), "utf8");
   write(`history/j/annotations/${name}`, text.replace('"bad"', '"good"'));
   await b.refresh();
   assert.match([...b.store.problems()].join(), /was changed after the person saved it/);
@@ -188,14 +197,14 @@ test("a task can name the exact file it was made for", async () => {
   const b = await open("exact"),
     d = await b.detail("j", "a");
   write("exact/j/a.wav", "wrong");
-  assert.match((await b.detail("j", "a")).problem!, /is not the file this task was made for/);
+  assert.match(required((await b.detail("j", "a")).problem), /is not the file this task was made for/);
   assert.equal((await b.first("j")).id, "a");
   await assert.rejects(
     b.save({
       save: "e".repeat(16),
       job: "j",
       task: "a",
-      material: d.material!,
+      material: required(d.material),
       annotation: { values: { tone: "good" }, written: {}, plays: 0, seconds: 1 },
     }),
     (e: Error) => e.constructor.name === "Refused" && /is not the file/.test(e.message),
@@ -240,7 +249,7 @@ for (const filed of [false, true])
     assert.deepEqual(await waits(), []);
     await annotation(b, "j", "a-last", "good");
     assert.deepEqual(
-      b.overview().jobs[0]!.categories.map((c) => [c.path, c.annotated, c.tasks]),
+      b.overview().jobs[0].categories.map((c) => [c.path, c.annotated, c.tasks]),
       [
         ["speech", 1, 2],
         ["speech/turns", 1, 1],
@@ -253,7 +262,7 @@ for (const filed of [false, true])
     if (filed) write(`${at}/j/tasks/turn.json`, { category: "review" });
     else write(`${at}/j/job.json`, job({ tasks: [{ id: "turn", category: "review" }] }));
     await b.refresh();
-    assert.equal((await of("turn")).annotation!.values.tone, "good");
+    assert.equal(required((await of("turn")).annotation).values.tone, "good");
     assert.equal((await of("turn")).reopened, null);
 
     const circle = [
@@ -306,7 +315,7 @@ test("images and recordings are kept by their content", async () => {
       save: (++saves).toString(16).padStart(16, "0"),
       job: "j",
       task: "a",
-      material: material!,
+      material: required(material),
       annotation: { values, written: {}, plays: 0, seconds: 1 } as never,
     });
   await assert.rejects(save({}), /Add a file/);
@@ -353,12 +362,12 @@ test("a large job has a file for each task, and one bad file blocks only its tas
   const b = await open("many");
   const all = await b.page("big", {}, 1100, 50);
   assert.deepEqual([all.total, all.rows.length], [1200, 50]);
-  assert.equal(b.overview().jobs[0]!.tasks, 1200);
-  assert.match([...b.store.problems()][0]![0], /0003/);
+  assert.equal(b.overview().jobs[0].tasks, 1200);
+  assert.match([...b.store.problems()][0][0], /0003/);
   const found = await b.page("big", { search: "number 77" }, 0, 100);
   assert.deepEqual(found.total, 11);
 
-  const first = await b.detail("big", (await b.first("big")).id!, { ahead: 3 });
+  const first = await b.detail("big", required((await b.first("big")).id), { ahead: 3 });
   assert.deepEqual([first.id, first.at, first.before, first.after], ["0/0000", 0, null, "0/0003"]);
   assert.deepEqual(
     first.next.map((n) => n.id),
@@ -366,11 +375,11 @@ test("a large job has a file for each task, and one bad file blocks only its tas
     "the bad task is left out",
   );
   await annotation(b, "big", "0/0006", "good");
-  assert.equal((await b.page("big", { show: "annotated" }, 0, 10)).rows[0]!.title, "Task number 6");
+  assert.equal((await b.page("big", { show: "annotated" }, 0, 10)).rows[0].title, "Task number 6");
   assert.equal((await b.page("big", { show: "open" }, 0, 10)).total, 1199);
   rmSync(join(top, "many/big/tasks/1"), { recursive: true });
   await b.refresh();
-  assert.equal(b.overview().jobs[0]!.tasks, 800);
+  assert.equal(b.overview().jobs[0].tasks, 800);
   await assert.rejects(b.detail("big", "1/0001"), /no longer exists/);
   await assert.rejects(b.detail("big", "../../one/j/job"), /no longer exists/);
 });
@@ -387,10 +396,13 @@ test("tasks stay in the remote and in Git LFS until somebody opens them", async 
   let asked = 0;
   const lfs = await listen(async (r, w) => {
     const body = Buffer.concat(await r.toArray()).toString();
-    if (r.url === "/file") return void w.end(picture);
+    if (r.url === "/file") {
+      w.end(picture);
+      return;
+    }
     asked++;
     assert.equal(r.url, "/objects/batch");
-    const objects = JSON.parse(body).objects.map((o: object) => ({
+    const objects = (JSON.parse(body) as { objects: object[] }).objects.map((o: object) => ({
       ...o,
       actions: { download: { href: `${lfs}/file` } },
     }));
@@ -438,7 +450,7 @@ test("tasks stay in the remote and in Git LFS until somebody opens them", async 
 
 test("a disabled task is left out until it is enabled again, and keeps its annotations", async () => {
   const plain = ["a", "b", "c", "d"].map((id) => ({ id, category: "x" }) as Record<string, unknown>);
-  plain[2]!.relations = [{ kind: "after", task: "b" }];
+  plain[2].relations = [{ kind: "after", task: "b" }];
   const head = { title: "J", categories: [{ id: "x", title: "X" }], fields: [tone] };
   /** Writes both forms of a job: all tasks in one file, and a file for each. */
   const put = (off: Record<string, string>) => {
@@ -458,9 +470,9 @@ test("a disabled task is left out until it is enabled again, and keeps its annot
   put({ a: "Too dark", b: "Silent" });
   await b.refresh();
   for (const job of ["one", "many"]) {
-    const info = b.overview().jobs.find((j) => j.id === job)!;
+    const info = required(b.overview().jobs.find((j) => j.id === job));
     assert.deepEqual([info.tasks, info.annotated, info.changed, info.disabled], [2, 0, 0, 2]);
-    assert.deepEqual([info.categories[0]!.tasks, info.categories[0]!.annotated], [2, 0]);
+    assert.deepEqual([info.categories[0].tasks, info.categories[0].annotated], [2, 0]);
     const ids = async (show: "all" | "open" | "annotated" | "changed" | "disabled", more = {}) => {
       const page = await b.page(job, { show, ...more }, 0, 10);
       assert.equal(page.total, page.rows.length, show);
@@ -488,7 +500,7 @@ test("a disabled task is left out until it is enabled again, and keeps its annot
   }
   put({ a: "1", b: "2", c: "3", d: "4" });
   await b.refresh();
-  assert.deepEqual([b.overview().jobs[0]!.tasks, await b.first("one")], [0, { id: "a", open: false }]);
+  assert.deepEqual([b.overview().jobs[0].tasks, await b.first("one")], [0, { id: "a", open: false }]);
   put({});
   await b.refresh();
   for (const { tasks, annotated, changed, disabled } of b.overview().jobs)
@@ -497,9 +509,14 @@ test("a disabled task is left out until it is enabled again, and keeps its annot
 
 test("labels and audits leave disabled tasks out", { timeout: 60_000 }, async () => {
   const model = await listen(async (r, w) => {
-    const reply = (o: object) => void w.setHeader("content-type", "application/json").end(JSON.stringify(o));
+    const reply = (o: object) => {
+      w.setHeader("content-type", "application/json").end(JSON.stringify(o));
+    };
     if (r.url === "/v1/models") return reply({ data: [{ id: "tiny" }] });
-    const { response_format } = JSON.parse(Buffer.concat(await r.toArray()).toString());
+    const { response_format } = JSON.parse(Buffer.concat((await r.toArray()) as Buffer[]).toString()) as {
+      messages: { content: string }[];
+      response_format: { json_schema: { schema: { properties: { tone: { type: string } } } } };
+    };
     const sure = response_format.json_schema.schema.properties.tone.type === "integer";
     reply({ choices: [{ message: { content: JSON.stringify({ tone: sure ? 90 : "good" }) } }] });
   });
@@ -523,9 +540,9 @@ test("labels and audits leave disabled tasks out", { timeout: 60_000 }, async ()
   assert.deepEqual([audit.tasks, audit.picks.length], [10, 10], "only what is enabled can be picked");
   await annotation(b, "s", "t2", "good");
   const info = () => {
-    const [a] = b.overview().jobs[0]!.audits,
+    const [a] = b.overview().jobs[0].audits,
       r = b.report("s");
-    return [a!.annotated, a!.tasks, r.disabled, r.complete];
+    return [a.annotated, a.tasks, r.disabled, r.complete];
   };
   assert.deepEqual(info(), [1, 10, 0, false]);
   // One that is annotated already still counts in the check. One that is not leaves a hole.
@@ -559,11 +576,16 @@ test("a model labels, a person checks a sample, and the report corrects the mode
   });
   let calls = 0;
   const model = await listen(async (r, w) => {
-    const reply = (o: object) => void w.setHeader("content-type", "application/json").end(JSON.stringify(o));
+    const reply = (o: object) => {
+      w.setHeader("content-type", "application/json").end(JSON.stringify(o));
+    };
     if (r.url === "/v1/models") return reply({ data: [{ id: "maker/tiny" }] });
     calls++;
-    const { messages, response_format } = JSON.parse(Buffer.concat(await r.toArray()).toString()),
-      i = Number(messages[1].content.match(/Text (\d+)/)[1]),
+    const { messages, response_format } = JSON.parse(Buffer.concat((await r.toArray()) as Buffer[]).toString()) as {
+        messages: { content: string }[];
+        response_format: { json_schema: { schema: { properties: { tone: { type: string } } } } };
+      },
+      i = Number(required(messages[1].content.match(/Text (\d+)/))[1]),
       missed = i % 10 === 0;
     const sure = response_format.json_schema.schema.properties.tone.type === "integer";
     const tone = sure ? (missed ? 55 : 95) : isBad(i) && !missed ? "bad" : "good";
@@ -579,21 +601,21 @@ test("a model labels, a person checks a sample, and the report corrects the mode
   assert.deepEqual([rest.done, rest.unable], [261, 1], "it goes on where it stopped, and never guesses about a clip");
   assert.equal(calls, 600);
   assert.equal((await b.label("s", { model })).done, 0);
-  assert.equal(b.overview().jobs[0]!.annotated, 0, "labels are not annotations");
+  assert.equal(b.overview().jobs[0].annotated, 0, "labels are not annotations");
 
   await assert.rejects(b.audit("s", { question: "nope" }), /no choice question/);
   const audit = await b.audit("s", { budget: 80, seed: "a fixed draw" }),
     { picks } = audit;
   assert.ok(picks.length > 50 && picks.length < 110, String(picks.length));
   assert.equal(audit.tasks, 301, "the clip nobody labelled can be picked too");
-  const [info] = b.overview().jobs[0]!.audits;
-  assert.deepEqual([info!.tasks, info!.annotated], [picks.length, 0]);
+  const [info] = b.overview().jobs[0].audits;
+  assert.deepEqual([info.tasks, info.annotated], [picks.length, 0]);
   const list = await b.page("s", { audit: audit.id }, 0, 1000);
   assert.deepEqual(
     list.rows.map((r) => r.id),
     picks.map((p) => p.task),
   );
-  const seen = JSON.stringify([b.overview(), list, await b.detail("s", picks[0]!.task, { audit: audit.id, ahead: 5 })]);
+  const seen = JSON.stringify([b.overview(), list, await b.detail("s", picks[0].task, { audit: audit.id, ahead: 5 })]);
   assert.ok(!/"chance"|"confidence"|"said"/.test(seen), "a person must not see what the model said");
 
   const truth = (task: string) => (task !== "v" && isBad(Number(task.slice(1))) ? "bad" : "good");
@@ -601,28 +623,30 @@ test("a model labels, a person checks a sample, and the report corrects the mode
     assert.equal(b.report("s").complete, false);
     assert.deepEqual(b.report("s").values, [], "no numbers before the end");
     const next = b.store.nextOpen("s", { annotator: "vic", audit: audit.id }, id, 2).filter((x) => x !== id);
-    const { material } = await b.detail("s", id!);
+    const { material } = await b.detail("s", required(id));
     const save = (++saves).toString(16).padStart(16, "0"),
       plays = id === "v" ? 1 : 0;
     await b.save({
       save,
       job: "s",
-      task: id!,
-      material: material!,
-      annotation: { values: { tone: truth(id!) }, written: {}, plays, seconds: 1 },
+      task: required(id),
+      material: required(material),
+      annotation: { values: { tone: truth(required(id)) }, written: {}, plays, seconds: 1 },
     });
     id = next[0];
   }
   const report = b.report("s"),
-    bad = report.values.find((v) => v.value === "bad")!;
+    bad = required(report.values.find((v) => v.value === "bad"));
   assert.equal(report.complete, true);
   assert.ok(Math.abs(bad.model - 60 / 301) < 1e-9, "the model alone says 20%");
   assert.ok(bad.estimate.low <= 90 / 301 && 90 / 301 <= bad.estimate.high, JSON.stringify(bad));
-  assert.ok(report.agreement!.low <= 270 / 301 && 270 / 301 <= report.agreement!.high);
+  assert.ok(required(report.agreement).low <= 270 / 301 && 270 / 301 <= required(report.agreement).high);
   assert.ok(report.mistakes.every((m) => m.person !== m.model));
 
   // An annotation changed after the numbers were shown does not change them.
-  const again = picks.find((p) => p.task !== "v")!.task;
+  const again = required(picks.find((p) => p.task !== "v")).task;
   await annotation(b, "s", again, truth(again) === "good" ? "bad" : "good");
   assert.deepEqual(b.report("s").values, report.values);
 });
+
+await finish();

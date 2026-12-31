@@ -1,3 +1,4 @@
+import { required } from "../src/required.ts";
 // A video, and the regions of its picture that belong to what is on the screen.
 import { cn } from "cn";
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
@@ -49,8 +50,8 @@ export function Film(props: {
     let from: { x: number; y: number; box?: Box; corner?: Corner; moved: boolean } | undefined,
       now: typeof live = null;
     const show = (next: typeof live) => setLive((now = next));
-    const size = () => [picture.current!.clientWidth, picture.current!.clientHeight] as const;
-    return touch(picture.current!, {
+    const size = () => [required(picture.current).clientWidth, required(picture.current).clientHeight] as const;
+    return touch(required(picture.current), {
       down(x, y, on) {
         const grab = latest.current.edit ? on.closest<HTMLElement>("[data-grab]")?.dataset.grab : undefined,
           box = grab === undefined ? undefined : latest.current.boxes.find((b) => b.chosen);
@@ -67,7 +68,7 @@ export function Film(props: {
         const [w, h] = size(),
           [dx, dy] = [(x - from.x) / w, (y - from.y) / h],
           { box, corner } = from;
-        const e = latest.current.editor.current!;
+        const e = required(latest.current.editor.current);
         if (!box)
           return show({
             n: null,
@@ -88,11 +89,11 @@ export function Film(props: {
         if (!was.moved) {
           // The smallest one under the hand, and with each more tap the next larger one.
           const holds = ({ x, y, width, height }: Region) =>
-            latest.current.editor.current!.hit(x, y, width, height, was.x / w, was.y / h);
+            required(latest.current.editor.current).hit(x, y, width, height, was.x / w, was.y / h);
           const under = boxes
             .filter((b) => edit && holds(b.region))
             .sort((a, b) => a.region.width * a.region.height - b.region.width * b.region.height);
-          if (under.length) onChoose(under[(under.findIndex((b) => b.chosen) + 1) % under.length]!.n);
+          if (under.length) onChoose(under[(under.findIndex((b) => b.chosen) + 1) % under.length].n);
           else if (!was.box) onTap();
           return;
         }
@@ -114,7 +115,7 @@ export function Film(props: {
     if (!by) return;
     e.preventDefault();
     const [dx, dy] = by.map((v) => v / 100) as [number, number];
-    props.onChange(n, transform(props.editor.current!, e.shiftKey ? 2 : 1, r, dx, dy));
+    props.onChange(n, transform(required(props.editor.current), e.shiftKey ? 2 : 1, r, dx, dy));
   }
 
   const shown = boxes.map((b) => (live && live.n === b.n ? { ...b, region: live.region } : b));

@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 // What a job is, and what counts as an annotation. The page and the backend share this file.
 export interface Option {
   value: string;
@@ -226,7 +227,7 @@ function regionOf(key: string, raw: unknown): Region {
   const { x, y, width, height } = (isObject(raw) ? raw : {}) as Partial<Region>,
     all = [x, y, width, height] as number[],
     inside = (from: number, size: number) => from >= 0 && size > 0 && from + size <= 1 + 1e-6;
-  if (!all.every(Number.isFinite) || !inside(x!, width!) || !inside(y!, height!))
+  if (!all.every(Number.isFinite) || !inside(required(x), required(width)) || !inside(required(y), required(height)))
     throw new Error(`${key} has a region that is not in the picture`);
   // A millionth is finer than one pixel of any video.
   const [a, b, c, d] = all.map((v) => +v.toFixed(6)) as [number, number, number, number];
@@ -282,17 +283,18 @@ function said(fields: Field[], task: Task, raw: unknown): Said {
       many = f.type !== "choice" && f.type !== "text",
       given: unknown = a.values?.[f.key] ?? (many ? [] : "");
     if (many ? !Array.isArray(given) : typeof given !== "string") throw new Error(`${f.key} has the wrong form`);
-    if (many && (given as unknown[]).length > MOST) throw new Error(`${f.key} has more than ${MOST} entries`);
+    const entries: unknown[] = Array.isArray(given) ? given : [];
+    if (many && entries.length > MOST) throw new Error(`${f.key} has more than ${MOST} entries`);
     if (f.type === "text") out.values[f.key] = text(f.key, given as string);
     else if (f.type === "files")
-      out.values[f.key] = (given as unknown[]).map((x) => {
+      out.values[f.key] = entries.map((x) => {
         const { file, type, name } = (isObject(x) ? x : {}) as Partial<Attached>;
         if (typeof file !== "string" || typeof name !== "string" || (type !== "image" && type !== "audio"))
           throw new Error(`${f.key} has a file in the wrong form`);
         return { file, type, name: name.slice(0, 200) };
       });
     else if (f.type === "sections")
-      out.values[f.key] = (given as unknown[])
+      out.values[f.key] = entries
         .map((x) => {
           const { from, to, region, target } = (isObject(x) ? x : {}) as Partial<Section>;
           const scene = task.media?.[recording(f, task)]?.type === "scene";
@@ -303,13 +305,21 @@ function said(fields: Field[], task: Task, raw: unknown): Said {
             throw new Error("Patch sections need integer line boundaries");
           if (scene && target?.clip === -1 && to !== 0) throw new Error("The static pose must be at zero");
           if (target !== undefined && !scene) throw new Error("Only scenes can have a 3D target");
-          if (!Number.isFinite(from) || !Number.isFinite(to) || from! < 0 || from! > to! || (!scene && from! >= to!))
+          if (
+            typeof from !== "number" ||
+            typeof to !== "number" ||
+            !Number.isFinite(from) ||
+            !Number.isFinite(to) ||
+            from < 0 ||
+            from > to ||
+            (!scene && from >= to)
+          )
             throw new Error(`${f.key} has a section without a start before its end`);
           // Microseconds are finer than one sample of any recording.
           return {
-            from: +from!.toFixed(6),
-            to: +to!.toFixed(6),
-            ...(scene && { target: sceneTarget(target, +to!.toFixed(6) > +from!.toFixed(6)) }),
+            from: +from.toFixed(6),
+            to: +to.toFixed(6),
+            ...(scene && { target: sceneTarget(target, +to.toFixed(6) > +from.toFixed(6)) }),
             ...(f.regions && region != null && { region: regionOf(f.key, region) }),
             ...said(f.fields ?? [], plain, x),
           };
@@ -363,7 +373,7 @@ export function refit(fields: Field[], task: Task, a: Said): Said {
           ...refit(f.fields ?? [], plain, s),
         }));
     else out.values[f.key] = f.type === "files" ? (v as Attached[]).filter((x) => isObject(x)) : v;
-    if (a.written[f.key] !== undefined) out.written[f.key] = a.written[f.key]!;
+    if (a.written[f.key] !== undefined) out.written[f.key] = a.written[f.key];
   }
   return out;
 }
@@ -405,7 +415,7 @@ export function changes(before: Seen, now: Seen): string[] {
       [x, y] = [rest(a), rest(b)];
     if (!same(x, y)) {
       const n = x.findIndex((w, i) => !same(w, y[i]));
-      out.push(n < 0 ? "There is more text around it" : `Other text was “${cut(x[n]!.words)}”`);
+      out.push(n < 0 ? "There is more text around it" : `Other text was “${cut(x[n].words)}”`);
     } else if (marked(a) === marked(b)) out.push("The text has changed"); // only its order
   }
   if (!same(a.video, b.video)) out.push("The clip has changed");
@@ -425,7 +435,7 @@ export function changes(before: Seen, now: Seen): string[] {
   for (let n = 0; n < media; n++) {
     const x = a.media?.[n],
       y = b.media?.[n];
-    if (!x || !y) out.push(`The ${names[(x ?? y)!.type]} “${(x ?? y)!.file}” is ${x ? "gone" : "new"}`);
+    if (!x || !y) out.push(`The ${names[required(x ?? y).type]} “${required(x ?? y).file}” is ${x ? "gone" : "new"}`);
     else if (before.files[n] !== now.files[n]) out.push(`The ${names[y.type]} “${y.file}” has other content`);
     else if (!same(x, y)) out.push(`The description of “${y.file}” has changed`);
   }

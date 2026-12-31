@@ -1,3 +1,5 @@
+import { useEffectEvent } from "react";
+import { required } from "../src/required.ts";
 // Files of a task. A file is shown only after a check that it is the one the task is about.
 import { useEffect, useState } from "react";
 import type { Detail } from "../src/api";
@@ -30,7 +32,7 @@ function tidy() {
     if (e.uses || !e.size) continue;
     entries.delete(sum);
     size -= e.size;
-    void e.got.then((f) => f.blob && URL.revokeObjectURL(f.url));
+    e.got.then((f) => f.blob && URL.revokeObjectURL(f.url)).catch(() => {});
   }
 }
 /** The file is not what the task is about any more. */
@@ -50,18 +52,21 @@ async function sizeOf(at: string): Promise<number> {
 }
 
 function get(d: Detail, n: number): Entry {
-  const sum = d.files[n]!,
+  const sum = d.files[n],
     known = entries.get(sum);
   if (known) {
     entries.delete(sum); // to the end, as the last one used
     entries.set(sum, known);
     return known;
   }
-  const entry: Entry = { got: undefined!, size: 0, uses: 0 };
+
   const bring = async (signal?: AbortSignal): Promise<Loaded> => {
     const r = await fetch(address(d, n), { cache: "no-store", signal });
     if (r.status === 409) throw new Changed("This task has changed");
-    if (!r.ok) throw new Error((await r.json().catch(() => undefined))?.error ?? "The file did not arrive");
+    if (!r.ok)
+      throw new Error(
+        ((await r.json().catch(() => undefined)) as { error?: string } | undefined)?.error ?? "The file did not arrive",
+      );
     const blob = await r.blob(),
       // Without the engine, as in a locked down browser, the server's check has to do. It made one for this request.
       real = await sha256(blob).catch(() => sum);
@@ -106,7 +111,7 @@ function get(d: Detail, n: number): Entry {
       };
     return file;
   };
-  entry.got = d.task?.media?.[n]?.type === "video" ? film() : bring();
+  const entry: Entry = { got: d.task?.media?.[n]?.type === "video" ? film() : bring(), size: 0, uses: 0 };
   entry.got.catch(() => entries.get(sum) === entry && entries.delete(sum));
   entries.set(sum, entry);
   return entry;
@@ -124,23 +129,27 @@ export async function soundIn(file: Loaded): Promise<Loaded | null | undefined> 
 /** Gets the pictures of the next tasks, so they are there at once, and also without a connection. */
 export const ahead = (d: Detail) => {
   for (const next of d.next.slice(0, 3))
-    next.task?.media?.forEach((m, n) => m.type === "image" && next.files[n] && void get(next, n).got.catch(() => {}));
+    next.task?.media?.forEach((m, n) => {
+      if (m.type === "image" && next.files[n]) get(next, n).got.catch(() => {});
+    });
 };
 
 export type Got = { file: Loaded } | { problem: string; changed: boolean } | null;
 /** One file of a task. Null while it is on its way. */
 export function useFile(d: Detail, n: number, online: boolean): Got {
   const [got, setGot] = useState<Got>(null);
-  const failed = !!got && "problem" in got;
+  const sum = d.files[n];
+  const load = useEffectEvent(() => get(d, n).got);
+  const ready = !!got && "file" in got && got.file.sum === sum;
   useEffect(() => {
-    if (got && !failed) return;
+    if (ready) return;
     let gone = false;
-    get(d, n).got.then(
+    load().then(
       (file) => gone || setGot({ file }),
       (e) => {
         if (gone) return;
         setGot({
-          problem: e instanceof TypeError ? "The file did not arrive" : e.message,
+          problem: e instanceof TypeError ? "The file did not arrive" : e instanceof Error ? e.message : String(e),
           changed: e instanceof Changed,
         });
         // The server knows what the task is now.
@@ -151,14 +160,16 @@ export function useFile(d: Detail, n: number, online: boolean): Got {
       gone = true;
     };
     // It tries again when the connection is back.
-  }, [d.files[n], online]);
+  }, [sum, online, ready]);
   // What is on the screen stays in the memory.
   useEffect(() => {
-    const entry = got && "file" in got ? entries.get(d.files[n]!) : undefined;
+    const entry = got && "file" in got ? entries.get(sum) : undefined;
     if (!entry) return;
     entry.uses++;
-    return () => void entry.uses--;
-  }, [got]);
+    return () => {
+      entry.uses--;
+    };
+  }, [got, sum]);
   return got;
 }
 
@@ -231,20 +242,25 @@ let sounding: Player | undefined,
  */
 function taken() {
   const p = sounding;
-  if (output!.state === "running") return void (heard = true);
+  if (required(output).state === "running") {
+    heard = true;
+    return;
+  }
   if (!p?.playing || !heard) return;
   const now = performance.now();
   if (now - last < 1000) return p.stop();
   last = now;
-  output!.resume().catch(() => {});
-  setTimeout(() => sounding === p && p.playing && output!.state !== "running" && p.stop(), 1000);
+  required(output)
+    .resume()
+    .catch(() => {});
+  setTimeout(() => sounding === p && p.playing && required(output).state !== "running" && p.stop(), 1000);
 }
 /** Opens the way to the loudspeaker. */
 function speaker(): AudioContext {
   if (!output) {
     output = new AudioContext();
     output.onstatechange = taken;
-    if (output.state === "running") void output.suspend();
+    if (output.state === "running") output.suspend().catch(console.error);
   }
   return output;
 }
@@ -261,10 +277,11 @@ export function samplePlayer(sound: AudioBuffer, changed: (why: Change) => void)
     // In Chromium, the first one holds up the page for up to half a second while it starts its part for sound. A look at
     // the devices starts it too, and holds up nothing. It asks for no permission.
     if ("userAgentData" in navigator && navigator.mediaDevices)
-      void navigator.mediaDevices
+      navigator.mediaDevices
         .enumerateDevices()
         .catch(() => {})
-        .then(speaker);
+        .then(speaker)
+        .catch(console.error);
     else speaker();
   }
   let at = 0,
@@ -285,7 +302,7 @@ export function samplePlayer(sound: AudioBuffer, changed: (why: Change) => void)
     },
     now: () =>
       source
-        ? Math.min(end, at + Math.max(0, output!.currentTime - began - (output!.outputLatency || 0)))
+        ? Math.min(end, at + Math.max(0, required(output).currentTime - began - (required(output).outputLatency || 0)))
         : Math.min(at, sound.duration),
     seek(to) {
       if (source) return player.play(to);
@@ -298,7 +315,7 @@ export function samplePlayer(sound: AudioBuffer, changed: (why: Change) => void)
       const output = speaker();
       sounding = player;
       heard = output.state === "running";
-      void output.resume();
+      output.resume().catch(() => player.stop());
       at = from >= sound.duration - 0.01 ? 0 : from;
       end = Math.max(at, Math.min(to, sound.duration));
       source = output.createBufferSource();
@@ -384,7 +401,7 @@ export function filePlayer(a: HTMLMediaElement, length: number, changed: (why: C
       begin(player);
       end = to;
       if (from !== undefined) a.currentTime = from;
-      void a.play().catch(() => {});
+      a.play().catch(() => {});
       changed("play");
     },
     stop: () => a.pause(),

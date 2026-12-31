@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 // Takes the sound out of a video, as the file has it: nothing is decoded or converted. The sound is a small part of a
 // video, so a page can have its waveform long before all of the picture has come. MP4 and MOV files work.
 import type { Part } from "./storage.ts";
@@ -112,7 +113,7 @@ export async function soundOf(read: Reader, size: number): Promise<Sound | null 
   // An iPhone adds a second track for sound in space, which browsers cannot play.
   const track = tracks.find((t) => t.format === "mp4a") ?? tracks.find((t) => t.format !== "apac");
   if (!track) return null;
-  const stbl = find(moov, track.trak, "mdia", "minf", "stbl")!,
+  const stbl = required(find(moov, track.trak, "mdia", "minf", "stbl")),
     list = inside(moov, stbl).find((x) => x.type === "stco" || x.type === "co64");
   if (!list) return;
   const chunks = moov.readUInt32BE(list.from + 4);
@@ -158,8 +159,8 @@ const PIECE = 4 << 20,
 /** The bytes of all parts, in order. Parts that are close to each other are read at once. */
 export async function* bytesOf(read: Reader, parts: Part[]): AsyncGenerator<Buffer> {
   for (let n = 0; n < parts.length;) {
-    const { from } = parts[n]!;
-    let { to } = parts[n]!,
+    const { from } = parts[n];
+    let { to } = parts[n],
       end = n + 1;
     if (to - from > PIECE) {
       for (let at = from; at < to; at += PIECE) yield whole(await read({ from: at, to: Math.min(to, at + PIECE) }), Math.min(PIECE, to - at)); // prettier-ignore

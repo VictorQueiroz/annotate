@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 // An index of the folder in SQLite. It lets a job have millions of tasks: a list shows one page of them, and a new scan
 // reads only what changed. The files are the truth. The index can be deleted at any time and is then built again.
 import { createHash } from "node:crypto";
@@ -43,7 +44,7 @@ const TABLES = `
   CREATE TABLE problems(file TEXT PRIMARY KEY, text TEXT) WITHOUT ROWID;`;
 
 export type State = "here" | "lfs" | "remote";
-export interface TaskRow {
+export type TaskRow = {
   id: string;
   title: string | null;
   body: string | null;
@@ -57,7 +58,7 @@ export interface TaskRow {
   annotated: number;
   /** The annotator annotated it, for what it is now or for what it was. */
   given: number;
-}
+};
 export interface Scope {
   /** Only the tasks of an audit, in its order. */
   audit?: string;
@@ -155,7 +156,7 @@ export class Store {
       this.#foreign = foreign;
       const seen = new Set<string>();
       for await (const { dir, files } of this.files.list()) {
-        const job = dir.split("/")[0]!;
+        const job = dir.split("/")[0];
         if (!JOB_ID.test(job)) continue;
         seen.add(dir);
         await this.#compare(dir, files, "near");
@@ -191,15 +192,15 @@ export class Store {
   async #compare(dir: string, files: Folder["files"], side: "near" | "far") {
     type Known = { name: string; near: string | null; far: string | null };
     const known = new Map(
-      (this.q("SELECT name, near, far FROM files WHERE dir = ?").all(dir) as unknown as Known[]).map((f) => [
-        f.name,
-        f,
-      ]),
+      (this.q("SELECT name, near, far FROM files WHERE dir = ?").all(dir) as Known[]).map((f) => [f.name, f]),
     );
-    if (!files.length && !known.size) return void this.q("DELETE FROM dirs WHERE dir = ?").run(dir);
+    if (!files.length && !known.size) {
+      this.q("DELETE FROM dirs WHERE dir = ?").run(dir);
+      return;
+    }
     const near = side === "near",
       other = near ? "far" : "near",
-      job = dir.split("/")[0]!,
+      job = dir.split("/")[0],
       put = this.q(`INSERT INTO files(dir, name, ${side}) VALUES(?, ?, ?)
         ON CONFLICT DO UPDATE SET ${side} = excluded.${side}`),
       changed = files.filter((f) => known.get(f.name)?.[side] !== f.version),
@@ -220,7 +221,7 @@ export class Store {
         part.forEach((f, n) => {
           if (texts[n] === undefined) return; // it was removed just now
           put.run(dir, f.name, f.version);
-          if (texts[n] !== null) this.#added(job, `${dir}/${f.name}`, texts[n]!);
+          if (texts[n] !== null) this.#added(job, `${dir}/${f.name}`, texts[n]);
           else if (near || !known.has(f.name)) this.#touched(dir, f.name, near);
         });
       });
@@ -255,10 +256,14 @@ export class Store {
       // The old name of the folder gives way when a task has a file in both.
       const old = this.q("SELECT file FROM tasks WHERE job = ? AND id = ?").get(job, id)?.file as string | undefined;
       if (old && old !== file && old.startsWith("tasks/")) return;
-      if (!near)
-        return void this.q(
-          "INSERT OR IGNORE INTO tasks(job, id, pos, state, fresh, file) VALUES(?, ?, 0, 'remote', 1, ?)",
-        ).run(job, id, file);
+      if (!near) {
+        this.q("INSERT OR IGNORE INTO tasks(job, id, pos, state, fresh, file) VALUES(?, ?, 0, 'remote', 1, ?)").run(
+          job,
+          id,
+          file,
+        );
+        return;
+      }
       this.q(
         "INSERT INTO tasks(job, id, pos, file) VALUES(?, ?, 0, ?) ON CONFLICT DO UPDATE SET fresh = 0, file = excluded.file",
       ).run(job, id, file);
@@ -319,7 +324,7 @@ export class Store {
       if (kind === "annotations" || kind === "answers") {
         // Nobody may be shown words that the person did not say.
         this.q("DELETE FROM annotations WHERE file = ?").run(file);
-        const raw = JSON.parse(text);
+        const raw = JSON.parse(text) as Saved;
         if (raw?.seal !== undefined && raw.seal !== sealOf(raw))
           throw new Error("was changed after the person saved it");
         const s: Saved = modernPart(raw);
@@ -327,13 +332,13 @@ export class Store {
           throw new Error("is not an annotation to this job");
         this.#putAnnotation(s, file);
       } else if (kind === "seen") {
-        const s: Seen = JSON.parse(text),
+        const s = JSON.parse(text) as Seen,
           name = split(file).name.slice(0, -5);
         this.q("DELETE FROM seen WHERE job = ? AND material = ?").run(job, name);
         if (material(s, s.task, s.files) !== name) throw new Error("was changed after it was written");
         this.q("INSERT INTO seen VALUES(?, ?, ?)").run(job, name, text);
       } else if (kind === "audits") {
-        const a = JSON.parse(text);
+        const a = JSON.parse(text) as import("./backend.ts").Audit & { items?: number };
         if (a?.job !== job || !Array.isArray(a.picks)) throw new Error("is not an audit of this job");
         const now = json({ ...a, tasks: a.tasks ?? a.items, picks: a.picks.map(modernPart) });
         this.q("INSERT OR REPLACE INTO audits VALUES(?, ?, ?, ?)").run(job, a.id, a.at, now);
@@ -345,11 +350,16 @@ export class Store {
       } else {
         const [, , run, name] = file.split("/") as [string, string, string, string?];
         if (name === "run.json")
-          this.q("INSERT OR REPLACE INTO runs VALUES(?, ?, ?, ?)").run(job, run, JSON.parse(text).at, text);
+          this.q("INSERT OR REPLACE INTO runs VALUES(?, ?, ?, ?)").run(
+            job,
+            run,
+            (JSON.parse(text) as { at: string }).at,
+            text,
+          );
         else if (name?.endsWith(".jsonl"))
           for (const line of text.split("\n"))
             if (line) {
-              const l = modernPart(JSON.parse(line));
+              const l = modernPart(JSON.parse(line) as { task: string; material: string });
               this.q("INSERT OR REPLACE INTO labels VALUES(?, ?, ?, ?, ?)").run(job, run, l.task, l.material, json(l));
             }
       }
@@ -382,7 +392,7 @@ export class Store {
         name,
         version,
       );
-      this.#added(dir.split("/")[0]!, file, text);
+      this.#added(dir.split("/")[0], file, text);
     });
   }
   /** The version of a file in the other storage, if it has the file. */
@@ -447,15 +457,15 @@ export class Store {
     if (!rows.length) return 0;
     const heads = new Map<string, Head>(),
       done: { job: string; id: string; now: Read }[] = [];
-    for (const { job } of rows) if (!heads.has(job)) heads.set(job, this.head(job)!);
+    for (const { job } of rows) if (!heads.has(job)) heads.set(job, required(this.head(job)));
     const waiting = rows.values();
     await Promise.all(
       Array.from({ length: 32 }, async () => {
         for (const r of waiting)
-          done.push({ job: r.job, id: r.id, now: await this.look(heads.get(r.job)!, r.id, r.body) });
+          done.push({ job: r.job, id: r.id, now: await this.look(required(heads.get(r.job)), r.id, r.body) });
       }),
     );
-    this.all(() => done.forEach((d) => this.#keep(heads.get(d.job)!, d.id, d.now)));
+    this.all(() => done.forEach((d) => this.#keep(required(heads.get(d.job)), d.id, d.now)));
     this.#listed++;
     this.revision++;
     return rows.length;
@@ -525,7 +535,7 @@ export class Store {
       }
       if (out.problem) return settle();
     }
-    const media = out.task!.media ?? [];
+    const media = out.task.media ?? [];
     for (const m of media) {
       if (!(await need(m.file))) continue;
       const hash = await hashOf(files, at(m.file));
@@ -535,7 +545,7 @@ export class Store {
         out.stale = true;
       }
     }
-    if (!out.problem && out.files.length === media.length) out.material = material(head, out.task!, out.files);
+    if (!out.problem && out.files.length === media.length) out.material = material(head, out.task, out.files);
     return settle();
   }
 
@@ -551,7 +561,7 @@ export class Store {
       let row = this.q("SELECT body FROM tasks WHERE job = ? AND id = ?").get(job, id) as
         { body: string | null } | undefined;
       if (!row) {
-        const filed = this.q("SELECT filed FROM jobs WHERE id = ?").get(job)!.filed;
+        const filed = required(this.q("SELECT filed FROM jobs WHERE id = ?").get(job)).filed;
         if (!filed || !safePath(id)) return;
         let own: string | undefined;
         for (const dir of ["tasks", "items"]) if (await this.files.stat(`${job}/${dir}/${id}.json`)) own ??= dir;
@@ -560,7 +570,7 @@ export class Store {
         row = { body: null };
       }
       const now = await this.look(head, id, row.body),
-        old = this.q("SELECT material, state, fresh FROM tasks WHERE job = ? AND id = ?").get(job, id)!;
+        old = required(this.q("SELECT material, state, fresh FROM tasks WHERE job = ? AND id = ?").get(job, id));
       if (!old.fresh || old.material !== now.material || old.state !== now.state) {
         this.all(() => this.#keep(head, id, now));
         this.revision++;
@@ -571,7 +581,7 @@ export class Store {
 
   head(id: string): Head | undefined {
     const row = this.q("SELECT head FROM jobs WHERE id = ?").get(id) as { head: string | null } | undefined;
-    return row?.head ? JSON.parse(row.head) : undefined;
+    return row?.head ? (JSON.parse(row.head) as Head) : undefined;
   }
   jobs = (): Head[] =>
     (this.q("SELECT id FROM jobs WHERE head IS NOT NULL ORDER BY id").all() as { id: string }[]).flatMap(
@@ -581,7 +591,7 @@ export class Store {
   problems(most = 20): Map<string, string[]> {
     const out = new Map<string, string[]>();
     for (const p of this.q("SELECT file, text FROM problems").all() as { file: string; text: string }[])
-      out.set(p.file, JSON.parse(p.text));
+      out.set(p.file, JSON.parse(p.text) as string[]);
     for (const [job, found] of this.#knots()) out.set(`${job}/job.json`, found);
     for (const j of this.q("SELECT id, filed FROM jobs WHERE head IS NOT NULL").all() as {
       id: string;
@@ -618,9 +628,11 @@ export class Store {
     ).all() as { id: string }[];
     for (const { id } of jobs) {
       const all = new Map<string, Relation[]>();
-      for (const { task, kind, other } of this.q("SELECT task, kind, other FROM relations WHERE job = ?").all(
-        id,
-      ) as unknown as { task: string; kind: Relation["kind"]; other: string }[]) {
+      for (const { task, kind, other } of this.q("SELECT task, kind, other FROM relations WHERE job = ?").all(id) as {
+        task: string;
+        kind: Relation["kind"];
+        other: string;
+      }[]) {
         const mine = all.get(task);
         if (mine) mine.push({ kind, task: other });
         else all.set(task, [{ kind, task: other }]);
@@ -683,11 +695,13 @@ export class Store {
       n = this.count(job, { ...s, show: "all" }) - this.count(job, { ...s, show: "disabled" });
     else if (s.show === "annotated" && !s.audit && s.category === undefined)
       // From the annotations, because there are usually far fewer of them than tasks.
-      n = this.q(`SELECT count(*) n FROM (SELECT DISTINCT task FROM (${ANNOTATED} AND i.disabled IS NULL))`).get({
-        job,
-        annotator: s.annotator,
-      })!.n as number;
-    else n = this.q(`SELECT count(*) n FROM ${from}`).get(values)!.n as number;
+      n = required(
+        this.q(`SELECT count(*) n FROM (SELECT DISTINCT task FROM (${ANNOTATED} AND i.disabled IS NULL))`).get({
+          job,
+          annotator: s.annotator,
+        }),
+      ).n as number;
+    else n = required(this.q(`SELECT count(*) n FROM ${from}`).get(values)).n as number;
     if (this.#counts.size > 200) this.#counts.clear();
     this.#counts.set(key, { revision: this.revision, n });
     return n;
@@ -716,7 +730,7 @@ export class Store {
       EXISTS(SELECT 1 FROM annotations a WHERE a.job = i.job AND a.task = i.id AND a.annotator = ?1 AND ${COUNTS}) annotated,
       EXISTS(SELECT 1 FROM annotations a WHERE a.job = i.job AND a.task = i.id AND a.annotator = ?1) given
       FROM tasks i WHERE i.job = ?2 AND i.id = ?3`);
-    return { total, rows: ids.flatMap((id) => (row.get(s.annotator, job, id) as unknown as TaskRow) ?? []) };
+    return { total, rows: ids.flatMap((id) => (row.get(s.annotator, job, id) as TaskRow | undefined) ?? []) };
   }
   /** Goes up when a list may have other tasks or titles. */
   #listed = 0;
@@ -735,7 +749,7 @@ export class Store {
   /** In parts, so other requests are answered in between. */
   async #look(job: string, s: Scope): Promise<string[]> {
     const { from, values, order } = this.#where(job, s),
-      like = `%${s.search!.replace(/[\\%_]/g, "\\$&")}%`,
+      like = `%${required(s.search).replace(/[\\%_]/g, "\\$&")}%`,
       key = s.audit ? "p.n > :pos AND :id = :id" : "(i.pos, i.id) > (:pos, :id)",
       part = this.q(`SELECT ${s.audit ? "p.n" : "i.pos"} pos, i.id, i.id LIKE :like ESCAPE '\\' OR
         coalesce(i.title, '') LIKE :like ESCAPE '\\' hit
@@ -745,7 +759,7 @@ export class Store {
       const rows = part.all({ ...values, like, ...last }) as { pos: number; id: string; hit: number }[];
       for (const r of rows) if (r.hit) out.push(r.id);
       if (rows.length < 20000) return out;
-      last = { pos: rows.at(-1)!.pos, id: rows.at(-1)!.id };
+      last = { pos: required(rows.at(-1)).pos, id: required(rows.at(-1)).id };
       await pause();
     }
   }
@@ -759,12 +773,12 @@ export class Store {
     if (!own) return;
     const cols = s.audit ? "(p.n, '')" : "(i.pos, i.id)",
       sort = (d: string) => (s.audit ? `p.n ${d}` : `i.pos ${d}, i.id ${d}`),
-      key = { ...values, a: own.a!, b: own.b! };
+      key = { ...values, a: required(own.a), b: required(own.b) };
     const one = (op: string, d: string) =>
       this.q(`SELECT i.id FROM ${from} AND ${cols} ${op} (:a, :b) ORDER BY ${sort(d)} LIMIT 1`).get(key)?.id as
         string | undefined;
     return {
-      at: this.q(`SELECT count(*) n FROM ${from} AND ${cols} < (:a, :b)`).get(key)!.n as number,
+      at: required(this.q(`SELECT count(*) n FROM ${from} AND ${cols} < (:a, :b)`).get(key)).n as number,
       before: one("<", "DESC"),
       after: one(">", "ASC"),
     };
@@ -790,7 +804,7 @@ export class Store {
         }) as { id: string }[]
       ).map((r) => r.id);
     if (!own) return take("", {}, most);
-    const key = { a: own.a!, b: own.b! },
+    const key = { a: required(own.a), b: required(own.b) },
       found = take(`AND ${cols} > (:a, :b)`, key, most);
     return found.length < most ? [...found, ...take(`AND ${cols} < (:a, :b)`, key, most - found.length)] : found;
   }
@@ -802,7 +816,14 @@ export class Store {
       FROM (SELECT kind, other task, word, 0 back FROM relations WHERE job = ?1 AND task = ?2
         UNION ALL SELECT kind, task, word, 1 FROM relations WHERE job = ?1 AND other = ?2) x
       JOIN tasks i ON i.job = ?1 AND i.id = x.task ORDER BY x.back, x.kind, i.pos, i.id LIMIT 200`,
-    ).all(job, task, annotator) as unknown as (Relation & { title: string | null; back: number; annotated: number })[];
+    ).all(job, task, annotator) as {
+      kind: Relation["kind"];
+      task: string;
+      as?: string;
+      title: string | null;
+      back: number;
+      annotated: number;
+    }[];
   }
   /** Tasks that this annotator has to annotate before this one. Nothing waits for a disabled task, and a task that an audit picked waits for nothing. */
   waiting = (job: string, task: string, annotator: string): string[] =>
@@ -834,7 +855,7 @@ export class Store {
       this.q(
         "SELECT body FROM annotations WHERE job = ? AND task = ? AND annotator = ? AND material = ? ORDER BY at, save",
       ).all(job, task, annotator, material) as { body: string }[]
-    ).map((r) => JSON.parse(r.body));
+    ).map((r) => JSON.parse(r.body) as Saved);
   /** All annotations to one task, for whatever it was at the time, newest first. */
   history = (job: string, task: string, annotator?: string): Saved[] =>
     (
@@ -842,11 +863,11 @@ export class Store {
         `SELECT body FROM annotations WHERE job = ?1 AND task = ?2 AND (?3 IS NULL OR annotator = ?3)
         ORDER BY at DESC, save DESC`,
       ).all(job, task, annotator ?? null) as { body: string }[]
-    ).map((r) => JSON.parse(r.body));
+    ).map((r) => JSON.parse(r.body) as Saved);
   /** What a person saw when they gave an annotation. Undefined for annotations from before version 0.3. */
   seen(job: string, material: string): Seen | undefined {
     const row = this.q("SELECT body FROM seen WHERE job = ? AND material = ?").get(job, material);
-    return row && JSON.parse(row.body as string);
+    return row && (JSON.parse(row.body as string) as Seen);
   }
 }
 

@@ -1,3 +1,5 @@
+type MeterWindow = typeof window & { measured: { cpu: number[]; stall: number[]; gpu: number[]; card: string } };
+import { required } from "../src/required.ts";
 // `npm run profile`: what a long recording costs the page. It looks from outside, so it can measure any version:
 // --dist <folder> takes another build. Numbers are milliseconds. "cpu" is all work in one picture, "gpu" is what the
 // graphics card says it took, and "stall" is a stretch in which the page could not react to anything.
@@ -34,7 +36,7 @@ const out = new Int16Array(wav.buffer, wav.byteOffset + 44, count * 2);
 for (let i = 0; i < count; i++) {
   const beat = Math.floor(i / 24_000),
     t = (i % 24_000) / rate,
-    f = 110 * 2 ** ([0, 3, 7, 12, 10, 7, 5, 3][beat % 8]! / 12),
+    f = 110 * 2 ** ([0, 3, 7, 12, 10, 7, 5, 3][beat % 8] / 12),
     v = Math.exp(-5 * t) * (Math.sin(6.2832 * f * t) + 0.4 * Math.sin(12.566 * f * t)) * 12_000 + Math.random() * 300;
   out[2 * i] = v;
   out[2 * i + 1] = v * 0.7;
@@ -67,7 +69,7 @@ try {
   await page.addInitScript(() => {
     // This benchmark instruments EXT_disjoint_timer_query_webgl2 specifically.
     Object.defineProperty(navigator, "gpu", { value: undefined });
-    const m = ((window as any).measured = {
+    const m = ((window as MeterWindow).measured = {
       cpu: [] as number[],
       gpu: [] as number[],
       stall: [] as number[],
@@ -85,7 +87,7 @@ try {
         const begun = performance.now();
         work(t);
         const took = performance.now() - begun;
-        if (t === now) m.cpu[m.cpu.length - 1]! += took;
+        if (t === now) m.cpu[m.cpu.length - 1] += took;
         else m.cpu.push(took);
         now = t;
       });
@@ -94,19 +96,22 @@ try {
       clear = P.clear;
     let open: WebGLQuery | null = null;
     P.clear = function (what) {
-      const x = this.getExtension("EXT_disjoint_timer_query_webgl2");
+      const x = this.getExtension("EXT_disjoint_timer_query_webgl2") as { TIME_ELAPSED_EXT: number } | null;
       if (!m.card) {
         const info = this.getExtension("WEBGL_debug_renderer_info");
-        m.card = info ? this.getParameter(info.UNMASKED_RENDERER_WEBGL) : "?";
+        m.card = info ? String(this.getParameter(info.UNMASKED_RENDERER_WEBGL)) : "?";
       }
       if (x && !open) {
-        const q = (open = this.createQuery()!);
+        const q = (open = this.createQuery());
         this.beginQuery(x.TIME_ELAPSED_EXT, q);
         queueMicrotask(() => {
           this.endQuery(x.TIME_ELAPSED_EXT);
           open = null;
           const look = () => {
-            if (!this.getQueryParameter(q, this.QUERY_RESULT_AVAILABLE)) return void setTimeout(look, 20);
+            if (!this.getQueryParameter(q, this.QUERY_RESULT_AVAILABLE)) {
+              setTimeout(look, 20);
+              return;
+            }
             m.gpu.push(this.getQueryParameter(q, this.QUERY_RESULT) / 1e6);
           };
           setTimeout(look, 20);
@@ -120,13 +125,13 @@ try {
   const take = async (name: string) => {
     await page.waitForTimeout(150);
     const m = await page.evaluate(() => {
-      const m = (window as any).measured,
+      const m = (window as MeterWindow).measured,
         copy = { cpu: m.cpu, gpu: m.gpu, stall: m.stall, card: m.card };
       Object.assign(m, { cpu: [], gpu: [], stall: [] });
       return copy as { cpu: number[]; gpu: number[]; stall: number[]; card: string };
     });
     const of = (all: number[], part: number) =>
-      all.length ? +all.toSorted((x, y) => x - y)[Math.floor((all.length - 1) * part)]!.toFixed(2) : "-";
+      all.length ? +all.toSorted((x, y) => x - y)[Math.floor((all.length - 1) * part)].toFixed(2) : "-";
     told[name] = {
       pictures: m.cpu.length,
       "cpu half": of(m.cpu, 0.5),
@@ -155,7 +160,7 @@ try {
   await page.waitForTimeout(2000);
   await button("Pause");
   await take("play, all of it");
-  const canvas = (await page.locator("canvas").boundingBox())!;
+  const canvas = required(await page.locator("canvas").boundingBox());
   await page.mouse.move(canvas.x + canvas.width / 2, canvas.y + 80);
   for (const zoom of [8, 64, 1024, 65536]) {
     await button("Show all");

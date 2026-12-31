@@ -1,3 +1,4 @@
+import { required } from "../src/required.ts";
 // A file that somebody annotated changes. Only its task opens again, and the page says which marked part is different.
 // The same few functions do this for images, recordings, videos and texts, so one job here has all of them.
 import assert from "node:assert/strict";
@@ -5,7 +6,8 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after } from "node:test";
+import { suite } from "./suite.ts";
 import { chromium } from "playwright";
 import { changes, type Seen } from "../src/jobs.ts";
 import { acceptPrints, lookApart, lookOf, partsOf, soundApart, soundOf, timesIn } from "../src/prints.ts";
@@ -96,6 +98,7 @@ const link = await new Promise<string>((done, fail) => {
     if (found) done(found.replace(/\/\/[^:/]+/, "//localhost"));
   });
 });
+const { test, finish } = suite();
 after(async () => {
   await browser.close();
   await new Promise((done) => (server.once("exit", done), server.kill()));
@@ -129,7 +132,7 @@ test("the part that changed is named, for every kind of file", { timeout: 120_00
   const annotate = (task: string, values: object) =>
     page.evaluate(
       async ([task, values, save]) => {
-        const { material } = await (await fetch(`/api/v2/jobs/${task}/tasks/one`)).json(),
+        const { material } = (await (await fetch(`/api/v2/jobs/${task}/tasks/one`)).json()) as { material: string },
           annotation = { values, written: {}, plays: 0, seconds: 1 },
           r = await fetch("/api/v2/annotations", {
             method: "POST",
@@ -234,7 +237,16 @@ test("only the task whose file changed is open again", { timeout: 30_000 }, asyn
   const headers = { authorization: `Bearer ${new URL(link).searchParams.get("key")}`, "content-type": "application/json" }, // prettier-ignore
     api = async (path: string, body?: object) => {
       const r = await fetch(new URL(`/api/v2/${path}`, link), { headers, ...(body && { method: "POST", body: JSON.stringify(body) }) }); // prettier-ignore
-      return { status: r.status, body: (await r.json()) as any };
+      return {
+        status: r.status,
+        body: (await r.json()) as {
+          material: string;
+          files: string[];
+          parts: object[];
+          annotation: { printed: boolean };
+          reopened: { changes: string[] };
+        },
+      };
     };
   await api("refresh", {});
   for (const task of ["a", "b"]) {
@@ -277,7 +289,7 @@ test("the sound of a video, as the file has it", { timeout: 30_000 }, async () =
   assert.equal(await take("silent.webm"), undefined, "it cannot tell");
   const aac = await take("shapes.mp4");
   assert.ok(aac && aac.small.length < aac.whole.length);
-  const opus = (await take("film.mp4"))!;
+  const opus = required(await take("film.mp4"));
   assert.ok(opus.small.length < opus.whole.length / 4);
   const page = await browser.newPage(),
     // Every sample is the same, at the same time.
@@ -287,7 +299,7 @@ test("the sound of a video, as the file has it", { timeout: 30_000 }, async () =
           [a, b] = await Promise.all(
             both.map((t) => context.decodeAudioData(Uint8Array.from(atob(t), (c) => c.charCodeAt(0)).buffer)),
           ),
-          [x, y] = [a!.getChannelData(0), b!.getChannelData(0)];
+          [x, y] = [a.getChannelData(0), b.getChannelData(0)];
         return { length: x.length, equal: x.length === y.length && x.every((v, i) => v === y[i]) };
       },
       [opus.small.toString("base64"), opus.whole.toString("base64")],
@@ -316,7 +328,7 @@ test("looks, sounds and words", async () => {
   assert.ok(lookApart(flat(100), flat(160)), "much lighter all over");
   assert.deepEqual(lookApart(flat(100), flat(100, 200)), { x: 0.75, y: 0.0625, width: 0.125, height: 0.125 });
   const times = timesIn(1, 2);
-  assert.ok(times.length === 3 && times[0]! > 1 && times.at(-1)! < 2);
+  assert.ok(times.length === 3 && times[0] > 1 && required(times.at(-1)) < 2);
   assert.equal(timesIn(0, 100).length, 10);
 
   const tone = (f: (t: number) => number) => Float32Array.from({ length: 32000 }, (_, i) => 0.3 * f(i / 8000)),
@@ -348,3 +360,5 @@ test("looks, sounds and words", async () => {
     ["The option “Uno” was “One”", "The option “Two” is gone", "The option “Three” is new"],
   );
 });
+
+await finish();

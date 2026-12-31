@@ -1,3 +1,4 @@
+import { required } from "../src/required.ts";
 // The same story for every storage. S3 and Drive are small servers here that speak just enough of each protocol.
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync } from "node:crypto";
@@ -6,26 +7,32 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { after, test } from "node:test";
+import { after } from "node:test";
+import { suite } from "./suite.ts";
 import { disk } from "../src/disk.ts";
 import { hash, hashOf, openStorage, type Storage } from "../src/storage.ts";
 import { sync } from "../src/sync.ts";
 
 const top = mkdtempSync(join(tmpdir(), "annotate-sync-"));
 const closing: (() => void)[] = [];
+const { test, finish } = suite();
 after(() => {
   closing.forEach((c) => c());
   rmSync(top, { recursive: true });
 });
 async function listen(answer: (r: IncomingMessage, body: Buffer, w: ServerResponse) => void) {
-  const server = createServer(async (r, w) => answer(r, Buffer.concat(await r.toArray()), w));
+  const server = createServer((r, w) => {
+    r.toArray()
+      .then((parts) => answer(r, Buffer.concat(parts as Buffer[]), w))
+      .catch((e: Error) => w.destroy(e));
+  });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   closing.push(() => (server.closeAllConnections(), server.close()));
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 const send = (r: IncomingMessage, w: ServerResponse, data: Buffer) => {
   const [, from, to] = r.headers.range?.match(/^bytes=(\d+)-(\d+)$/) ?? [];
-  w.writeHead(from ? 206 : 200).end(from ? data.subarray(+from, +to! + 1) : data);
+  w.writeHead(from ? 206 : 200).end(from ? data.subarray(+from, +to + 1) : data);
 };
 const md5 = (b: Buffer) => createHash("md5").update(b).digest("hex");
 
@@ -134,27 +141,41 @@ test("S3", async () => {
   let calls = 0;
   const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/\(/g, "&#40;").replace(/\)/g, "&#x29;");
   const at = await listen((r, body, w) => {
-    if (++calls % 7 === 0) return void w.writeHead(503).end("busy");
-    assert.match(r.headers.authorization!, /^AWS4-HMAC-SHA256 Credential=id\/\d+\/moon-1\/s3\/aws4_request/);
-    const url = new URL(r.url!, "http://x"),
+    if (++calls % 7 === 0) {
+      w.writeHead(503).end("busy");
+      return;
+    }
+    assert.match(required(r.headers.authorization), /^AWS4-HMAC-SHA256 Credential=id\/\d+\/moon-1\/s3\/aws4_request/);
+    const url = new URL(required(r.url), "http://x"),
       key = decodeURIComponent(url.pathname).replace("/bucket/", "");
     if (url.searchParams.has("list-type")) {
-      const prefix = url.searchParams.get("prefix")!,
+      const prefix = required(url.searchParams.get("prefix")),
         from = Number(url.searchParams.get("continuation-token") ?? 0),
         all = [...files].filter(([k]) => k.startsWith(prefix));
       const page = all.slice(from, from + 2).map(([k, v]) => {
         return `<Contents><Key>${escape(k)}</Key><ETag>&quot;${md5(v)}&quot;</ETag></Contents>`;
       });
       const more = from + 2 < all.length;
-      return void w.end(
-        `<R><IsTruncated>${more}</IsTruncated>${page.join("")}${more ? `<NextContinuationToken>${from + 2}</NextContinuationToken>` : ""}</R>`,
-      );
+      {
+        w.end(
+          `<R><IsTruncated>${more}</IsTruncated>${page.join("")}${more ? `<NextContinuationToken>${from + 2}</NextContinuationToken>` : ""}</R>`,
+        );
+        return;
+      }
     }
-    if (r.method === "PUT") return void (files.set(key, body), w.setHeader("etag", `"${md5(body)}"`).end());
+    if (r.method === "PUT") {
+      (files.set(key, body), w.setHeader("etag", `"${md5(body)}"`).end());
+      return;
+    }
     const found = files.get(key);
-    if (!found) return void w.writeHead(404).end();
-    if (r.method === "HEAD")
-      return void w.writeHead(200, { etag: `"${md5(found)}"`, "content-length": found.length }).end();
+    if (!found) {
+      w.writeHead(404).end();
+      return;
+    }
+    if (r.method === "HEAD") {
+      w.writeHead(200, { etag: `"${md5(found)}"`, "content-length": found.length }).end();
+      return;
+    }
     send(r, w, found);
   });
   Object.assign(process.env, { AWS_ACCESS_KEY_ID: "id", AWS_SECRET_ACCESS_KEY: "secret" });
@@ -171,9 +192,11 @@ test("Google Drive", async () => {
     signIns = 0;
   const shown = (f: Entry) => ({ ...f, data: undefined, md5Checksum: f.data && md5(f.data) });
   const at: string = await listen((r, body, w) => {
-    const url = new URL(r.url!, "http://x"),
-      id = url.pathname.split("/").at(-1)!,
-      reply = (o: object) => void w.end(JSON.stringify(o));
+    const url = new URL(required(r.url), "http://x"),
+      id = required(url.pathname.split("/").at(-1)),
+      reply = (o: object) => {
+        w.end(JSON.stringify(o));
+      };
     if (url.pathname === "/token") {
       signIns++;
       const form = new URLSearchParams(String(body));
@@ -182,22 +205,29 @@ test("Google Drive", async () => {
     }
     assert.equal(r.headers.authorization, "Bearer t");
     if (url.pathname === "/session") {
-      const f = files.get(url.searchParams.get("id")!)!;
+      const f = required(files.get(required(url.searchParams.get("id"))));
       f.data = body;
       return reply(shown(f));
     }
-    if (r.method === "PATCH") return void w.setHeader("location", `${at}/session?id=${id}`).end();
+    if (r.method === "PATCH") {
+      w.setHeader("location", `${at}/session?id=${id}`).end();
+      return;
+    }
     if (r.method === "POST") {
-      const about = JSON.parse(String(body)),
+      const about = JSON.parse(String(body)) as { name: string; parents: string[]; mimeType: string },
         made = { id: `f${next++}`, name: about.name, parent: about.parents[0], mimeType: about.mimeType ?? "x" };
       files.set(made.id, made);
       return url.pathname.startsWith("/upload")
-        ? void w.setHeader("location", `${at}/session?id=${made.id}`).end()
+        ? w.setHeader("location", `${at}/session?id=${made.id}`).end()
         : reply(made);
     }
-    if (url.searchParams.get("alt") === "media") return send(r, w, files.get(id)!.data!);
-    if (files.has(id)) return reply({ ...shown(files.get(id)!), size: String(files.get(id)!.data!.length) });
-    const parent = url.searchParams.get("q")!.match(/^'(.+)' in parents/)![1],
+    if (url.searchParams.get("alt") === "media") return send(r, w, required(required(files.get(id)).data));
+    if (files.has(id))
+      return reply({
+        ...shown(required(files.get(id))),
+        size: String(required(required(files.get(id)).data).length),
+      });
+    const parent = required(required(url.searchParams.get("q")).match(/^'(.+)' in parents/))[1],
       from = Number(url.searchParams.get("pageToken") ?? 0),
       all = [...files.values()].filter((f) => f.parent === parent);
     reply({
@@ -222,3 +252,5 @@ test("Google Drive", async () => {
   for await (const { files } of (await openStorage("drive://Root_ID-1")).list()) count += files.length;
   assert.equal(count, 5);
 });
+
+await finish();

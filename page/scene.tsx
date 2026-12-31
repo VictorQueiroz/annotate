@@ -1,3 +1,5 @@
+import { useEffectEvent } from "react";
+import { required } from "../src/required.ts";
 import { useState, useLayoutEffect, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Fields } from "./fields";
@@ -49,11 +51,11 @@ export default function Scene({
     async function open() {
       const model = await geometry(name, file, resources);
       if (gone) return;
-      device = await surface(canvas.current!, fail);
+      device = await surface(required(canvas.current), fail);
       if (gone) return device?.close();
       setReady({ model, device });
     }
-    void open().catch((e) => !gone && fail(String(e)));
+    open().catch((e) => !gone && fail(String(e)));
     return () => {
       gone = true;
       device?.close();
@@ -83,10 +85,11 @@ export default function Scene({
         : start !== undefined
           ? "Finish the motion or cancel"
           : null);
-  useEffect(() => problem(message), [message]);
+  const report = useEffectEvent(problem);
+  useEffect(() => report(message), [message]);
   const [side, resize] = useState(1);
   useLayoutEffect(() => {
-    const el = canvas.current!;
+    const el = required(canvas.current);
     const measure = () =>
       resize(Math.max(1, Math.min(4096, Math.round(el.getBoundingClientRect().width * window.devicePixelRatio))));
     const observer = new ResizeObserver(measure);
@@ -110,12 +113,13 @@ export default function Scene({
     } catch (e) {
       fail(String(e));
     }
-  }, [ready, view, time, side, replay]);
+  }, [ready, view, time, side, replay, duration]);
+  const playbackTime = useEffectEvent(() => time);
   useEffect(() => {
     if (!playing) return;
     let id = 0;
     const end = replay?.to ?? duration,
-      since = performance.now() - time * 1000;
+      since = performance.now() - playbackTime() * 1000;
     function tick(now: number) {
       const t = Math.max(0, Math.min((now - since) / 1000, end));
       seek(t);
@@ -132,7 +136,7 @@ export default function Scene({
     const a = +Math.min(from, time).toFixed(6),
       b = +Math.max(from, time).toFixed(6);
     try {
-      const target = model!.capture(view, a, b);
+      const target = required(model).capture(view, a, b);
       marks?.onChange([...marks.value, { from: a, to: b, target, values: {}, written: {} }]);
     } catch (e) {
       fail(String(e));
@@ -255,7 +259,7 @@ export default function Scene({
                     aria-label="Rig node"
                     className="bg-background mt-1 w-full rounded-lg p-2"
                     value={node.node}
-                    onChange={(e) => selectNode(model.rig.get(+e.target.value)!)}
+                    onChange={(e) => selectNode(required(model.rig.get(+e.target.value)))}
                   >
                     {model.nodes.map((n) => (
                       <option key={n.node} value={n.node}>
@@ -269,7 +273,7 @@ export default function Scene({
                   <select
                     aria-label="Rig annotation"
                     className="bg-background mt-1 w-full rounded-lg p-2"
-                    value={view.rig!.kind}
+                    value={required(view.rig).kind}
                     onChange={(e) => selectNode(node, e.target.value as RigTarget["kind"])}
                   >
                     {rigKinds.map((k) => (
@@ -403,7 +407,7 @@ export default function Scene({
                   className="flex-1 text-left text-sm"
                   disabled={!valid(s)}
                   onClick={() => {
-                    set(s.target!);
+                    set(required(s.target));
                     seek(s.from);
                     limit(s);
                     play(s.to > s.from);
@@ -411,9 +415,9 @@ export default function Scene({
                   }}
                 >
                   {valid(s)
-                    ? s.target!.rig
-                      ? s.target!.rig.name + " · " + s.target!.rig.kind
-                      : s.target!.object || "Whole scene"
+                    ? required(s.target).rig
+                      ? required(s.target?.rig).name + " · " + required(s.target?.rig).kind
+                      : required(s.target).object || "Whole scene"
                     : "Unavailable target"}
                   {s.target &&
                     s.target.rig &&

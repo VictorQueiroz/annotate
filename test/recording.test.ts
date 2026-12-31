@@ -1,3 +1,4 @@
+import { required } from "../src/required.ts";
 // Does everything in recording/scenarios.json in a browser: with a mouse on a wide page, and with a finger on a phone.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -75,24 +76,43 @@ const fits = (s: State, e: Expected) =>
   (!e.marker || within(s.marker, e.marker)) &&
   (e.lost === undefined || e.lost === s.lost) &&
   (!e.pictures || within(s.pictures, e.pictures)) &&
-  (!e.view || e.view.every((r, i) => within(s.view[i]!, r))) &&
+  (!e.view || e.view.every((r, i) => within(s.view[i], r))) &&
   (!e.span || within(s.view[1] - s.view[0], e.span)) &&
   (!e.sections ||
     (e.sections.length === s.sections.length &&
-      e.sections.every((want, n) => want.every((r, i) => within(s.sections[n]![i]!, r))))) &&
+      e.sections.every((want, n) => want.every((r, i) => within(s.sections[n][i], r))))) &&
   (e.playing === undefined || e.playing === s.playing);
 const pause = (seconds: number) => new Promise((done) => setTimeout(done, seconds * 1000));
 
 const by = (hand: "mouse" | "finger") => async (t: TestContext) => {
   const touch = hand === "finger";
-  // Hosted macOS uses software graphics. Keep the same touch coordinates and
-  // real-time playback assertions there; Linux and local runs also exercise 3x.
-  const deviceScaleFactor = process.env.GITHUB_ACTIONS && process.platform === "darwin" ? 1 : 3;
+  // Software graphics on hosted macOS can take longer than the entire
+  // six-second clip to dispatch a gesture. Slow the actual buffer and its
+  // media clock together. Linux and local runs exercise full speed and 3x.
+  const software = process.env.GITHUB_ACTIONS && process.platform === "darwin";
+  const deviceScaleFactor = software ? 1 : 3;
+  const rate = software ? 0.4 : 1;
   const context = await browser.newContext(
     touch
       ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor }
       : { viewport: { width: 1100, height: 800 } },
   );
+  if (rate !== 1)
+    await context.addInitScript((speed) => {
+      window.AudioContext = class extends AudioContext {
+        override get currentTime() {
+          return super.currentTime * speed;
+        }
+        override get outputLatency() {
+          return super.outputLatency * speed;
+        }
+        override createBufferSource() {
+          const source = super.createBufferSource();
+          source.playbackRate.value = speed;
+          return source;
+        }
+      };
+    }, rate);
   const page = await context.newPage(),
     cdp = await context.newCDPSession(page),
     errors: string[] = [];
@@ -151,7 +171,7 @@ const by = (hand: "mouse" | "finger") => async (t: TestContext) => {
     if (s.press || s.drag || s.scroll || s.pinch || s.reload) await settled();
     if (!s.expect && !s.still) await ask("count()");
     if (s.resize) {
-      const { width, height } = page.viewportSize()!;
+      const { width, height } = required(page.viewportSize());
       full ||= width;
       await page.setViewportSize({ width: Math.round(full * s.resize), height });
     }
@@ -184,7 +204,7 @@ const by = (hand: "mouse" | "finger") => async (t: TestContext) => {
       await page.mouse.wheel(...s.scroll);
     }
     if (s.pinch) {
-      const p = await point([s.at!, "wave"]);
+      const p = await point([required(s.at), "wave"]);
       if (touch)
         for (const [type, apart] of [
           ["touchStart", 30],
@@ -201,7 +221,7 @@ const by = (hand: "mouse" | "finger") => async (t: TestContext) => {
       }
     }
     if (s.expect) {
-      const end = Date.now() + 5000;
+      const end = Date.now() + 5000 / rate;
       let now = await state();
       while (!fits(now, s.expect)) {
         assert.ok(Date.now() < end, `expected ${JSON.stringify(s.expect)}, it is ${JSON.stringify(now)}`);
@@ -237,8 +257,8 @@ const by = (hand: "mouse" | "finger") => async (t: TestContext) => {
   assert.deepEqual(errors, []);
 };
 // Keep both input profiles, but avoid competing for software rendering time
-// while the short playback fixture advances in real time on CI.
-test("a recording", { timeout: 360_000 }, async (t) => {
+// while the short playback fixture advances.
+await test("a recording", { timeout: 360_000 }, async (t) => {
   await t.test("by mouse", by("mouse"));
   await t.test("by finger", by("finger"));
 });

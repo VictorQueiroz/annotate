@@ -1,9 +1,10 @@
+import { required } from "../src/required.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { openSurface } from "../page/device.ts";
 import type { Strokes } from "../page/strokes.ts";
 
-test("queued waveform snapshots survive memory growth; only presented frames commit labels", async (t) => {
+await test("queued waveform snapshots survive memory growth; only presented frames commit labels", async (t) => {
   const sent: number[] = [],
     labels: number[] = [],
     replies: Array<(result: string) => void> = [];
@@ -23,7 +24,12 @@ test("queued waveform snapshots survive memory growth; only presented frames com
     });
   }
   if (!Uint8Array.prototype.toBase64) return t.skip("no native typed-array base64 bridge");
-  const screen = { width: 1, height: 1, getContext: () => ({ putImageData() {} }) } as unknown as HTMLCanvasElement;
+  const screen = {
+    width: 1,
+    height: 1,
+    dataset: {},
+    getContext: () => ({ putImageData() {}, drawImage() {}, globalCompositeOperation: "copy" as const }),
+  };
   const device = await openSurface<Strokes>(screen, assert.fail, { gpu: () => assert.fail(), gl: () => assert.fail() });
   const memory = new WebAssembly.Memory({ initial: 1 });
   for (const i of [1, 2, 3]) {
@@ -34,7 +40,7 @@ test("queued waveform snapshots survive memory growth; only presented frames com
   memory.grow(1);
   assert.deepEqual(labels, []);
   for (const expected of [[1], [1, 3]]) {
-    replies.shift()!("AAAAAA==");
+    required(replies.shift())("AAAAAA==");
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(labels, expected);
   }

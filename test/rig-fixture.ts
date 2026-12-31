@@ -106,7 +106,8 @@ export async function fixture(lan = false) {
     marks() {
       const path = join(dir, "annotations"),
         name = readdirSync(path)[0];
-      return JSON.parse(readFileSync(join(path, name), "utf8")).values.marks as import("../src/jobs.ts").Section[];
+      return (JSON.parse(readFileSync(join(path, name), "utf8")) as import("../src/jobs.ts").Saved).values
+        .marks as import("../src/jobs.ts").Section[];
     },
   };
 }

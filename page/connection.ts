@@ -1,3 +1,4 @@
+import { required } from "../src/required.ts";
 import { useSyncExternalStore } from "react";
 import type { Detail, Event, Overview, SaveRequest } from "../src/api";
 import type { Annotation, Attached, Said, Saved } from "../src/jobs";
@@ -25,9 +26,16 @@ const keyOf = (job: string, task: string, audit?: string) => JSON.stringify([job
 let project = "",
   KEPT = "";
 const kept = (): Pending[] =>
-  Object.entries(localStorage)
+  Object.entries<string>(localStorage)
     .filter(([k]) => k.startsWith(KEPT))
-    .map(([, v]) => JSON.parse(v))
+    .map(
+      ([, v]) =>
+        JSON.parse(v) as {
+          made: number;
+          annotation?: Pending;
+          answer: { save: string; job: string; item: string; material: string; answer: Annotation; first?: boolean };
+        },
+    )
     .sort((a, b) => a.made - b.made)
     // Before version 0.3, a task was called "item", and an annotation "answer".
     .map(({ annotation: a, answer: old }) => {
@@ -43,7 +51,7 @@ export interface Draft extends Said {
 const draftKey = (job: string, task: string) => `annotate:draft:${project}:${JSON.stringify([job, task])}`;
 export function draftOf(job: string, task: string): Draft | undefined {
   const text = localStorage.getItem(draftKey(job, task));
-  return text ? JSON.parse(text) : undefined;
+  return text ? (JSON.parse(text) as Draft) : undefined;
 }
 export function keepDraft(job: string, task: string, draft: Omit<Draft, "made"> | null) {
   try {
@@ -61,7 +69,12 @@ function set(change: Partial<State>) {
 }
 export const useAnnotations = () =>
   useSyncExternalStore(
-    (l) => (listeners.add(l), () => void listeners.delete(l)),
+    (l) => (
+      listeners.add(l),
+      () => {
+        listeners.delete(l);
+      }
+    ),
     () => state,
   );
 
@@ -72,9 +85,10 @@ export async function ask<T>(method: string, path: string, body?: object): Promi
     method,
     ...(body && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
   });
-  const value = await r.json();
-  if (r.ok) return value;
-  throw r.status < 500 ? new Refused(value.error) : new Error(value.error);
+  const value: unknown = await r.json();
+  const message = value && typeof value === "object" && "error" in value ? String(value.error) : r.statusText;
+  if (r.ok) return value as T;
+  throw r.status < 500 ? new Refused(message) : new Error(message);
 }
 const at = (...parts: string[]) => parts.map(encodeURIComponent).join("/");
 /** The Mac app draws some tasks by itself, and calls this for what a person said there. See app/Sources/WebTask.swift. */
@@ -102,7 +116,10 @@ let shown: { job: string; task: string; audit?: string } | undefined;
 const annotated = new Set<string>();
 
 async function look() {
-  if (looking) return void (lookAgain = true);
+  if (looking) {
+    lookAgain = true;
+    return;
+  }
   looking = true;
   try {
     do {
@@ -117,7 +134,7 @@ async function look() {
       document.title = overview.title;
       set({ overview });
       if (shown) await open(shown.job, shown.task, shown.audit);
-      void push();
+      push().catch(console.error);
     } while (lookAgain);
   } catch {
     // The events notice when the server is away, and this runs again when it is back.
@@ -159,7 +176,9 @@ export async function open(job: string, task: string, audit?: string) {
   }
 }
 /** Asks again for the task on the screen. */
-export const reload = () => void (shown && open(shown.job, shown.task, shown.audit));
+export const reload = () => {
+  if (shown) open(shown.job, shown.task, shown.audit).catch(console.error);
+};
 export const close = () => (shown = undefined);
 export const known = (s: State, job: string, task: string, audit?: string) => s.tasks.get(keyOf(job, task, audit));
 /** The next task to annotate, as far as this page knows. */
@@ -198,7 +217,12 @@ async function push(): Promise<void> {
       if (!(e instanceof TypeError))
         set({ error: `${(e as Error).message}. Your annotation is kept on this phone and sent again.` });
       sending = false;
-      return void setTimeout(push, 3000);
+      {
+        setTimeout(() => {
+          push().catch(console.error);
+        }, 3000);
+        return;
+      }
     }
   }
   sending = false;
@@ -216,8 +240,8 @@ function connect() {
   now.onmessage = (e) => {
     heard = Date.now();
     if (!state.online) set({ online: true });
-    const event: Event | { type: "alive" } = JSON.parse(e.data);
-    if (event.type === "changed" || event.type === "saved") void look();
+    const event: Event | { type: "alive" } = JSON.parse(String(e.data)) as Event | { type: "alive" };
+    if (event.type === "changed" || event.type === "saved") look().catch(console.error);
     if (event.type === "labelling" && state.overview)
       set({ overview: { ...state.overview, labelling: event.labelling } });
   };
@@ -248,9 +272,10 @@ export async function attach(job: string, file: File): Promise<Attached> {
     method: "POST",
     body: file,
   }).catch(() => Promise.reject(new Error("Adding a file needs the connection to the computer")));
-  const value = await r.json();
-  if (!r.ok) throw new Error(value.error);
-  return value;
+  const value: unknown = await r.json();
+  const message = value && typeof value === "object" && "error" in value ? String(value.error) : r.statusText;
+  if (!r.ok) throw new Error(message);
+  return value as Attached;
 }
 /** Waits until nothing is on its way any more. False when the server is away. */
 export async function settled(): Promise<boolean> {
@@ -265,11 +290,11 @@ export function submit(d: Detail, annotation: Annotation) {
   // crypto.randomUUID needs https, and this page has none on the local network.
   const save = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
   const first = !d.annotation && !state.pending.some((p) => p.job === d.job && p.task === d.id);
-  const next: Pending = { save, job: d.job, task: d.id, material: d.material!, annotation, first };
+  const next: Pending = { save, job: d.job, task: d.id, material: required(d.material), annotation, first };
   localStorage.setItem(KEPT + save, JSON.stringify({ made: Date.now(), annotation: next }));
   keepDraft(d.job, d.id, null);
   annotated.add(keyOf(d.job, d.id));
   given.set(save, d);
   set({ pending: [...state.pending, next], error: null });
-  void push();
+  push().catch(console.error);
 }

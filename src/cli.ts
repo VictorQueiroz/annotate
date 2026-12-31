@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { required } from "./required.ts";
 import { createHash } from "node:crypto";
 import { createReadStream, realpathSync } from "node:fs";
 import { mkdir, readdir, readFile, stat } from "node:fs/promises";
@@ -128,10 +129,10 @@ const SETTINGS = [
 type Settings = Partial<Record<(typeof SETTINGS)[number], string>>;
 async function settings(file?: string, optional = !file): Promise<Settings> {
   const text = await readFile(file ?? "annotate.json", "utf8").catch((e) => {
-    if (!optional || e.code !== "ENOENT") throw e;
+    if (!optional || (e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     return "{}";
   });
-  const found = JSON.parse(text);
+  const found = JSON.parse(text) as Record<string, string>;
   for (const [key, value] of Object.entries(found)) {
     if (!SETTINGS.includes(key as "folder"))
       throw new Usage(`${file ?? "annotate.json"} has an unknown setting: ${key}`);
@@ -165,7 +166,7 @@ async function main(): Promise<number> {
   }
   if (command === "blend") {
     if (rest.length !== 1) throw new Usage("blend needs a trusted .blend file");
-    print(await (await import("./blend.ts")).preview(resolve(rest[0]!)));
+    print(await (await import("./blend.ts")).preview(resolve(rest[0])));
     return 0;
   }
   if (command === "guide") {
@@ -216,7 +217,7 @@ async function main(): Promise<number> {
       : resolve(place),
     address = elsewhere ? place : s.remote,
     later = onDemand ?? (s["on-demand"] ? s["on-demand"] === "true" : elsewhere),
-    job = rest[0]!;
+    job = rest[0];
   const say = (text: string) => console.error(text);
   const uses = ["serve", "wait", "sync", "download"].includes(command) || a.sync || a.download || elsewhere;
   if (elsewhere && s.remote) throw new Usage("the folder is elsewhere already, so there can be no remote");
@@ -269,7 +270,7 @@ async function main(): Promise<number> {
   const { store } = backend;
   const load = () =>
     backend.refresh().catch((e) => {
-      throw e.code === "ENOENT" ? new Error(`there is no folder ${path}`) : e;
+      throw (e as NodeJS.ErrnoException).code === "ENOENT" ? new Error(`there is no folder ${path}`) : e;
     });
   const progress = (id: string) => {
     const by: Record<string, number> = {},
@@ -287,7 +288,7 @@ async function main(): Promise<number> {
       if (!annotated.has(task)) open.push(task);
     return {
       id,
-      title: store.head(id)!.title,
+      title: required(store.head(id)).title,
       tasks: open.length + annotated.size,
       disabled: store.count(id, { annotator: backend.annotator, show: "disabled" }),
       done: !open.length,
@@ -405,7 +406,7 @@ async function main(): Promise<number> {
     return 0;
   }
   if (command === "history") {
-    print(await backend.history(job, rest[1]!, a.annotator));
+    print(await backend.history(job, rest[1], a.annotator));
     return 0;
   }
   if (command === "download") {
@@ -423,7 +424,7 @@ async function main(): Promise<number> {
           .q("SELECT id FROM tasks WHERE job = ? AND state <> 'here' AND id > ? ORDER BY id LIMIT 200")
           .all(job, after) as { id: string }[];
         if (!rows.length) break;
-        after = rows.at(-1)!.id;
+        after = required(rows.at(-1)).id;
         files += await backend.download(
           job,
           rows.map((r) => r.id),
@@ -482,16 +483,16 @@ async function main(): Promise<number> {
       WHERE a.job = ?1 AND (?2 IS NULL OR a.annotator = ?2) ORDER BY i.id IS NULL, i.pos, i.id, a.at`,
     )
     .all(job, a.annotator ?? null) as { body: string }[];
-  print(all.map(({ body }) => JSON.parse(body)).map((x) => ({ ...inOldWords(x), counts: saves.has(x.save) })));
+  print(all.map(({ body }) => JSON.parse(body) as Saved).map((x) => ({ ...inOldWords(x), counts: saves.has(x.save) })));
   return 0;
 }
 async function hook([what = "status", ...rest]: string[], a: ReturnType<typeof parse>["values"]): Promise<number> {
   const { hookStatus, sessionEnded, take, turnOff, turnOn } = await import("./hook.ts"),
-    cli = realpathSync(process.argv[1]!),
+    cli = realpathSync(process.argv[1]),
     home = process.env.ANNOTATE_HOME ?? join(homedir(), ".config/annotate"),
     // Only these two are called with a project. Whoever types a command is in it.
     called = what === "session" || what === "take",
-    project = called ? rest[1]! : process.cwd(),
+    project = called ? rest[1] : process.cwd(),
     most = { on: 1, off: 0, status: 0, session: 2, take: 3 }[what];
   if (most === undefined) throw new Usage(`hook takes on or off, not "${what}"`);
   if (rest.length > most || (called && rest.length < most)) throw new Usage("too many or too few words");
@@ -506,7 +507,7 @@ async function hook([what = "status", ...rest]: string[], a: ReturnType<typeof p
     if (a.json) return (print(s), 0);
     print(
       s.on
-        ? `on   sessions started in ${project} go to ${s.job}  (${s.options!.join(" ")})`
+        ? `on   sessions started in ${project} go to ${s.job}  (${required(s.options).join(" ")})`
         : `off  annotate hook on imports every Claude Code session started in ${project}`,
     );
     if (s.gone) print(`${s.gone} is gone, so nothing is imported. Run annotate hook on again`);
@@ -520,13 +521,13 @@ async function hook([what = "status", ...rest]: string[], a: ReturnType<typeof p
   }
   // Settings can change after somebody turned this on, so it is looked at again before each import.
   const s = await settings(o.config ?? join(project, "annotate.json"), !o.config),
-    place = o.folder ?? from(s.folder ?? "annotations")!,
+    place = o.folder ?? required(from(s.folder ?? "annotations")),
     leaves = isElsewhere(place) || !!(a.remote ?? s.remote),
     why =
       leaves && !a.share
         ? "the jobs are in a remote, where the sessions would go too, with any passwords in them. If that is fine: annotate hook on --share"
         : undefined;
-  if (what === "take") return (await take(cli, job, project, rest[2]!, home, o, why), 0);
+  if (what === "take") return (await take(cli, job, project, rest[2], home, o, why), 0);
   if (why) throw new Error(why);
   if (!JOB_ID.test(job)) throw new Usage("a job's name has only small letters, digits and dashes");
   await turnOn(cli, project, job, place, o);
@@ -607,7 +608,7 @@ function written(r: Report): string {
         `${v.label.padEnd(wide)}  ${p(v.model).padStart(7)}  ${p(v.estimate.share).padStart(9)}  ${p(v.estimate.low)} to ${p(v.estimate.high)}`,
     ),
     "",
-    `${r.model} agrees with ${r.annotator} on ${p(r.agreement!.share)} of the tasks (${p(r.agreement!.low)} to ${p(r.agreement!.high)}).`,
+    `${r.model} agrees with ${r.annotator} on ${p(required(r.agreement).share)} of the tasks (${p(required(r.agreement).low)} to ${p(required(r.agreement).high)}).`,
     ...r.mistakes.slice(0, 10).map((m) => `  ${m.count} × model: ${m.model ?? "no label"}, person: ${m.person}`),
     "",
     "The corrected numbers follow this person's judgment, not the truth itself.",

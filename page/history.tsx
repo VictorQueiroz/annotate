@@ -15,8 +15,8 @@ export function History({ d }: { d: Detail }) {
   const [on, setOn] = useState(false),
     [all, setAll] = useState<Past[] | string>();
   useEffect(() => {
-    if (on) historyOf(d).then(setAll, (e: Error) => setAll(e.message));
-  }, [on, d.given, d.material]);
+    if (on) historyOf({ job: d.job, id: d.id }).then(setAll, (e: Error) => setAll(e.message));
+  }, [on, d.job, d.id, d.given, d.material]);
   if (!d.given) return null;
   return (
     <div className="space-y-2">

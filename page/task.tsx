@@ -1,3 +1,5 @@
+import { useEffectEvent } from "react";
+import { required } from "../src/required.ts";
 import { Loader } from "lucide-react";
 import { lazy, Suspense, useMemo, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -36,10 +38,11 @@ function Shown(props: { d: Detail; n: number; media: Media; quiet: boolean; onGo
   const { d, n, media, quiet, onGot } = props,
     { online } = useAnnotations(),
     got = useFile(d, n, online);
-  useEffect(() => onGot(n, got), [got]);
+  const notify = useEffectEvent(onGot);
+  useEffect(() => notify(n, got), [n, got]);
   if (quiet) return null;
   if (!got || "problem" in got) return <Wait got={got} />;
-  if (media.type === "patch") return <DiffViewer file={got.file.blob!} label={media.alt ?? media.file} />;
+  if (media.type === "patch") return <DiffViewer file={required(got.file.blob)} label={media.alt ?? media.file} />;
   return media.type === "image" ? (
     <img src={got.file.url} alt={media.alt ?? ""} className="w-full rounded-lg" />
   ) : (
@@ -81,7 +84,7 @@ export function TaskView(props: {
   });
   const about = new Set(job.fields.filter((f) => f.type === "sections").map((f) => recording(f, task)));
   // Nobody judges what they have not seen, or what is not there any more.
-  const media = task.media ?? [],
+  const media = useMemo(() => task.media ?? [], [task.media]),
     unseen = media.flatMap((m, n) => (m.type === "video" && !about.has(n) ? [] : [files[n] ?? null])),
     bad = unseen.find((g) => g && "problem" in g);
   const resources = useMemo(() => {
@@ -93,7 +96,7 @@ export function TaskView(props: {
         map.set(m.file, got.file);
       }
     return map;
-  }, [files]);
+  }, [files, media]);
   const scene = (n: number, marks?: import("./scene").Marks) => {
     const got = files[n],
       m = media[n],
@@ -133,7 +136,7 @@ export function TaskView(props: {
 
   function set(next: Said) {
     setSaid(next);
-    keepDraft(d.job, d.id, { material: d.material!, ...next });
+    keepDraft(d.job, d.id, { material: required(d.material), ...next });
   }
   function change({ said: next, field, option }: Change) {
     set(next);
@@ -170,7 +173,7 @@ export function TaskView(props: {
             className="h-11 w-full"
             onClick={() => {
               setUsed(true);
-              set(refit(job.fields, task, props.earlier!.said));
+              set(refit(job.fields, task, required(props.earlier).said));
             }}
           >
             Start from what you had
@@ -204,7 +207,7 @@ export function TaskView(props: {
         <p className="border-l-2 pl-3 leading-relaxed wrap-anywhere whitespace-pre-wrap text-muted-foreground">
           {task.text.map((t, i) => (
             <span key={i}>
-              {several && t.who !== task.text![i - 1]?.who && (
+              {several && t.who !== required(task.text)[i - 1]?.who && (
                 <b className="font-medium text-foreground">
                   {i > 0 && "\n"}
                   {t.who}:{" "}

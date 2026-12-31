@@ -60,7 +60,7 @@ for (const [name, bundleId] of [
           value: `type == 'XCUIElementTypeButton' AND (label == '${label}' OR name == '${label}')`,
         });
         if (Array.isArray(matches) && matches.length === 1) {
-          await command(session + "/element/" + matches[0][elementKey] + "/click", {});
+          await command(session + "/element/" + (matches[0] as Record<string, string>)[elementKey] + "/click", {});
           return;
         }
         await wait(300);

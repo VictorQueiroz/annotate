@@ -1,5 +1,14 @@
 {
-  "required_status_checks": { "strict": true, "contexts": ["Browser and API", "Clang and WASM", "Dependency audit"] },
+  "required_status_checks": {
+    "strict": true,
+    "checks": [
+      { "context": "Browser and API", "app_id": 15368 },
+      { "context": "Clang and WASM", "app_id": 15368 },
+      { "context": "Dependency audit", "app_id": 15368 },
+      { "context": "ESLint", "app_id": 15368 },
+      { "context": "Prettier", "app_id": 15368 }
+    ]
+  },
   "enforce_admins": true,
   "required_pull_request_reviews": {
     "dismiss_stale_reviews": true,

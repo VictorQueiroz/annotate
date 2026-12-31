@@ -53,7 +53,7 @@ function plain(raw: unknown): string {
   if (typeof v === "string") return v;
   if (isObj(v)) {
     const all = Object.entries(v);
-    if (all.length === 1 && typeof all[0]![1] === "string") return all[0]![1];
+    if (all.length === 1 && typeof all[0][1] === "string") return all[0][1];
     // Code in an argument is only readable with its lines.
     return all
       .map(([key, x]) => {
@@ -190,8 +190,8 @@ class Steps {
     for (const m of text.matchAll(tags)) {
       between(text.slice(end, m.index));
       end = m.index + m[0].length;
-      const inside = m[2]!.trim();
-      if (m[1]!.startsWith("think")) this.think(inside);
+      const inside = m[2].trim();
+      if (m[1].startsWith("think")) this.think(inside);
       else if (m[1] === "search") last = this.add({ kind: "tool", path: [...path, "search"], call: inside, words: "" });
       else if (m[1] === "information" && last) last.words = inside;
       else between(inside);
@@ -282,22 +282,26 @@ function fromSpans(all: Span[]): Traces {
               steps.message(m, path, (name, id) => !(id ? calls.has(id) : false) && !names.has(name));
           else if (plain(s.output)) steps.reply(plain(s.output), path);
           if (failed) steps.add({ kind: "reply", path, words: failed });
-        } else if (s.kind === "tool" && !holds(s))
-          return void steps.add({
+        } else if (s.kind === "tool" && !holds(s)) {
+          steps.add({
             kind: "tool",
             path: [...path, s.name],
             call: plain(s.input),
             words: whole(words(s.output)),
           });
-        else if (s.kind === "agent" && !holds(s)) {
+          return;
+        } else if (s.kind === "agent" && !holds(s)) {
           const asked = question(s.input) || before,
             out = messages(s.output);
-          return void steps.add({
-            kind: "reply",
-            path: [...path, s.name],
-            asked,
-            words: whole(out ? out.map(said).join("\n") : plain(s.output)),
-          });
+          {
+            steps.add({
+              kind: "reply",
+              path: [...path, s.name],
+              asked,
+              words: whole(out ? out.map(said).join("\n") : plain(s.output)),
+            });
+            return;
+          }
         } else {
           if (s.kind === "other" && !holds(s)) passed++;
           const asked = s.kind === "other" && before ? "" : question(s.input);
@@ -467,7 +471,7 @@ function codex(records: Obj[], name: string): Run {
 /** Without the pictures, which can be most of a trace. */
 const light = (content: unknown): unknown =>
   Array.isArray(content)
-    ? content.map((p) => {
+    ? content.map((p: unknown) => {
         if (!isObj(p)) return p;
         if (/image|document|file/.test(str(p.type))) return { type: p.type };
         return Array.isArray(p.content) ? { ...p, content: light(p.content) } : p;
@@ -575,7 +579,6 @@ export async function readTraces(files: TraceFile[], unknown: (name: string) => 
 /** Shortens a text in its middle, and says so. */
 export function clip(text: string, most: number): string {
   // The colours of a terminal are noise here.
-  // eslint-disable-next-line no-control-regex
   const t = text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").trim(),
     all = [...t];
   if (all.length <= most) return t;
@@ -585,12 +588,12 @@ export function clip(text: string, most: number): string {
 }
 /** The first line, for a list. */
 export const line = (text: string, most = 80) => {
-  const first = text.trim().split("\n")[0]!.trim();
+  const first = text.trim().split("\n")[0].trim();
   return first.length > most ? `${first.slice(0, most - 1).trimEnd()}…` : first;
 };
 /** What a person sees of a step: the question, the step before, and then the step itself. */
 export function taskOf(run: Run, n: number): Task {
-  const s = run.steps[n]!,
+  const s = run.steps[n],
     before = run.steps[n - 1],
     text: NonNullable<Task["text"]> = [],
     show = (who: string, words: string, most: number) => {

@@ -1,3 +1,7 @@
+type MeterWindow = typeof window & {
+  measured: { cpu: number[]; stall: number[]; asked: number; seen: number[]; first: number; drawn: number };
+};
+import { required } from "../src/required.ts";
 // `npm run profile:video`: what a video costs the page. As in profile.ts, it looks from outside, so --dist <folder> can
 // take another build. It needs ffmpeg and Google Chrome, because Chromium cannot play what cameras and phones record.
 // --mbit slows the network down to that of a phone, and --impatient plays before everything is there. Numbers are milliseconds.
@@ -67,9 +71,10 @@ try {
     cdp = await context.newCDPSession(page);
   page.on("pageerror", (e) => console.error(e));
   await page.addInitScript(() => {
-    const m = ((window as any).measured = {
+    const m = ((window as MeterWindow).measured = {
       cpu: [] as number[],
       stall: [] as number[],
+      drawn: 0,
       asked: 0,
       seen: [] as number[],
       first: 0,
@@ -85,7 +90,7 @@ try {
         const begun = performance.now();
         work(t);
         const took = performance.now() - begun;
-        if (t === now) m.cpu[m.cpu.length - 1]! += took;
+        if (t === now) m.cpu[m.cpu.length - 1] += took;
         else m.cpu.push(took);
         now = t;
       });
@@ -110,7 +115,7 @@ try {
   let shown: readonly [number, number] = [0, 0];
   const take = async (name: string) => {
     const m = await page.evaluate(() => {
-        const m = (window as any).measured,
+        const m = (window as MeterWindow).measured,
           copy = { ...m };
         Object.assign(m, { cpu: [], stall: [], seen: [], asked: 0 });
         return copy as { cpu: number[]; stall: number[]; seen: number[]; asked: number };
@@ -118,11 +123,11 @@ try {
       now = await spent(),
       had = await frames();
     const of = (all: number[], part: number) =>
-      all.length ? +all.toSorted((x, y) => x - y)[Math.floor((all.length - 1) * part)]!.toFixed(1) : "-";
+      all.length ? +all.toSorted((x, y) => x - y)[Math.floor((all.length - 1) * part)].toFixed(1) : "-";
     told[name] = {
       "script+layout": Math.round(
         (["ScriptDuration", "LayoutDuration", "RecalcStyleDuration"] as const).reduce(
-          (n, k) => n + now[k]! - before[k]!,
+          (n, k) => n + now[k] - before[k],
           0,
         ) * 1000,
       ),
@@ -151,7 +156,7 @@ try {
   // Many parts, each with a region. A tenth of them is there at any time.
   await page.evaluate(
     async ([many, all]) => {
-      const { material } = await (await fetch("/api/v2/jobs/film/tasks/a")).json(),
+      const { material } = (await (await fetch("/api/v2/jobs/film/tasks/a")).json()) as { material: string },
         s = Array.from({ length: many }, (_, n) => {
           const from = (n * all) / (many + 6),
             region = { x: (n % 8) / 10, y: (n % 7) / 10, width: 0.2, height: 0.2 };
@@ -175,7 +180,7 @@ try {
   const times: Record<string, number> = {};
   await Promise.all([
     page
-      .waitForFunction(() => (window as any).measured.first, undefined, { timeout: 300_000, polling: 20 })
+      .waitForFunction(() => (window as MeterWindow).measured.first, undefined, { timeout: 300_000, polling: 20 })
       .then(async (h) => (times.picture = Math.round((await h.jsonValue()) - begun))),
     play.waitFor({ timeout: 300_000 }).then(async () => {
       times.play = Date.now() - begun;
@@ -183,7 +188,15 @@ try {
       // Plays while the rest is still on its way. Whatever is missing after 10 seconds, the person has waited for.
       await play.click();
       await page.waitForTimeout(10_000);
-      const at = await page.evaluate(() => document.querySelector("video")!.currentTime);
+      const at = await page.evaluate(
+        () =>
+          (
+            document.querySelector("video") ??
+            (() => {
+              throw Error("Missing browser fixture");
+            })()
+          ).currentTime,
+      );
       times.waited = Math.round(10_000 - at * 1000);
       await page.getByRole("button", { name: "Pause", exact: true }).click();
     }),
@@ -209,7 +222,16 @@ try {
     return Math.round(all.reduce((n, l) => n + parseInt(l), 0) / 1024);
   };
   const held = memory();
-  const settled = () => page.waitForFunction(() => !document.querySelector("video")!.seeking);
+  const settled = () =>
+    page.waitForFunction(
+      () =>
+        !(
+          document.querySelector("video") ??
+          (() => {
+            throw Error("Missing browser fixture");
+          })()
+        ).seeking,
+    );
   for (let i = 0; i < 20; i++) {
     await canvas.press(i % 2 ? "ArrowRight" : "Shift+ArrowRight");
     await settled();
@@ -217,20 +239,24 @@ try {
   await take("20 jumps with keys");
   // A key that is held down asks for the next place before the picture of the last one is there.
   await page.evaluate(() => {
-    const m = (window as any).measured,
-      v = document.querySelector("video")!;
+    const m = (window as MeterWindow).measured,
+      v =
+        document.querySelector("video") ??
+        (() => {
+          throw Error("Missing browser fixture");
+        })();
     m.drawn = 0;
     const next = () => v.requestVideoFrameCallback(() => (m.drawn++, next()));
     next();
   });
   for (let i = 0; i < 60; i++) {
-    void canvas.press("ArrowLeft");
+    await canvas.press("ArrowLeft");
     await page.waitForTimeout(33);
   }
   const let_go = Date.now();
   await settled();
   const last = Date.now() - let_go,
-    drawn = await page.evaluate(() => (window as any).measured.drawn as number);
+    drawn = await page.evaluate(() => (window as MeterWindow).measured.drawn as number);
   await take("60 jumps, key held");
   await canvas.press("Home");
   await settled();
@@ -241,7 +267,7 @@ try {
   await take("play 4 s");
   const picture = page.locator("div:has(> video)");
   await picture.scrollIntoViewIfNeeded();
-  const p = (await picture.boundingBox())!;
+  const p = required(await picture.boundingBox());
   const draw = async (name: string) => {
     await take("-");
     await page.mouse.move(p.x + p.width * 0.2, p.y + p.height * 0.2);

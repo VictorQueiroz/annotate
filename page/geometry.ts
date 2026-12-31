@@ -1,3 +1,4 @@
+import { required } from "../src/required.ts";
 import { compileAsset, compileMotion } from "@ludic-labs/assembly";
 import { exportGLB } from "@ludic-labs/assembly/export";
 import address from "./model.wasm?url";
@@ -22,7 +23,7 @@ export type Resources = Map<string, Loaded>;
 
 // The scene's C++ reactor owns geometry, poses, the camera and picking.
 // JS only supplies verified files and hands the projected buffer to the device.
-interface Reactor {
+export interface Reactor {
   memory: WebAssembly.Memory;
   _initialize(): void;
   input(size: number): number;
@@ -72,7 +73,7 @@ async function reactor() {
       compiled = undefined;
       throw e;
     });
-  const engine = (await WebAssembly.instantiate(await compiled)).exports as unknown as Reactor;
+  const engine = (await WebAssembly.instantiate(await compiled)).exports as WebAssembly.Exports & Reactor;
   engine._initialize();
   return engine;
 }
@@ -93,13 +94,13 @@ export async function geometry(name: string, file: Loaded, resources: Resources)
   }
   let data: Uint8Array;
   if (ext === "json") {
-    const asset = compileAsset(JSON.parse(await file.blob!.text())),
+    const asset = compileAsset(JSON.parse(await required(file.blob).text())),
       motion = resources.get(name.slice(0, -5) + ".motion.json");
     data = exportGLB({
       asset,
-      ...(motion && { motion: { compiled: compileMotion(JSON.parse(await motion.blob!.text()), asset) } }),
+      ...(motion && { motion: { compiled: compileMotion(JSON.parse(await required(motion.blob).text()), asset) } }),
     });
-  } else data = new Uint8Array(await file.blob!.arrayBuffer());
+  } else data = new Uint8Array(await required(file.blob).arrayBuffer());
   const start = engine.input(data.length);
   new Uint8Array(engine.memory.buffer, start, data.length).set(data);
   const buffers = engine.parse(ext === "fbx");
@@ -142,7 +143,7 @@ export async function geometry(name: string, file: Loaded, resources: Resources)
       const canvas = document.createElement("canvas");
       canvas.width = width;
       canvas.height = height;
-      const ctx = canvas.getContext("2d")!;
+      const ctx = required(canvas.getContext("2d"));
       ctx.drawImage(bitmap, 0, 0);
       const bytes = ctx.getImageData(0, 0, width, height).data;
       const ptr = engine.texture(i, width, height);

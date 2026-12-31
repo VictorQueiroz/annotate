@@ -73,7 +73,7 @@ const PIECE = 4 << 20;
  */
 export async function hashOf(s: Storage, name: string): Promise<string> {
   let known = hashes.get(s);
-  if (!known) hashes.set(s, (known = new Map()));
+  if (!known) hashes.set(s, (known = new Map<string, { version: string; hash: string }>()));
   for (let attempt = 0; ; attempt++) {
     const info = await s.stat(name);
     if (!info) throw new Error(`${name} is missing`);
@@ -141,9 +141,11 @@ export async function openStorage(address: string, base = process.cwd()): Promis
   // Looking into a folder that came from elsewhere must not run its code, and an agent looks without asking.
   if (process.env.ANNOTATE_MCP)
     throw new Error("a storage that is a module runs code, so it is only opened from the command line");
-  const { default: made } = await import(pathToFileURL(resolve(base, address)).href);
+  const { default: made } = (await import(pathToFileURL(resolve(base, address)).href)) as {
+    default: Remote | (() => Promise<Remote>);
+  };
   const remote = typeof made === "function" ? await made() : made;
-  for (const part of ["list", "read", "write"])
+  for (const part of ["list", "read", "write"] as const)
     if (typeof remote?.[part] !== "function") throw new Error(`${address} has no ${part}()`);
   return fromModule(remote);
 }

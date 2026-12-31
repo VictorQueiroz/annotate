@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 // The command line as four MCP tools. Every call starts `annotate` itself, so an agent gets exactly what a person gets
 // in a terminal, and nothing is implemented twice.
 import { type ChildProcess, spawn } from "node:child_process";
@@ -49,7 +50,7 @@ const start = (cwd: string, args: string[]) =>
 const reason = (stderr: string) => {
   const last = stderr.trim().split("\n").at(-1) ?? "";
   try {
-    return String(JSON.parse(last).error);
+    return String((JSON.parse(last) as { error: string }).error);
   } catch {
     return stderr.trim() || "annotate stopped without a reason";
   }
@@ -63,8 +64,8 @@ function run(cwd: string, signal: AbortSignal, command: string, words: string[],
       err: Buffer[] = [],
       // SIGINT, so that `label` saves what it has.
       stop = () => child.kill("SIGINT");
-    child.stdout.on("data", (d) => out.push(d));
-    child.stderr.on("data", (d) => err.push(d));
+    child.stdout.on("data", (d: Buffer) => out.push(d));
+    child.stderr.on("data", (d: Buffer) => err.push(d));
     if (signal.aborted) stop();
     signal.addEventListener("abort", stop, { once: true });
     child.on("error", fail);
@@ -121,7 +122,7 @@ function open(cwd: string, options: Options): Promise<object> {
     made = new Promise<object>((done, fail) => {
       let err = "";
       child.stderr.on("data", (d) => (err = (err + d).slice(-4000)));
-      createInterface(child.stdout).once("line", (l) => done(JSON.parse(l)));
+      createInterface(child.stdout).once("line", (l) => done(JSON.parse(l) as object));
       child.on("error", fail);
       child.on("close", () => {
         if (pages.get(cwd)?.child === child) pages.delete(cwd);
@@ -162,7 +163,7 @@ function server(version: string) {
             cwd = await place(a.project);
           if (!alone && !a.job) throw new Error(`${a.what} needs a job`);
           if (a.what === "history" && !a.task) throw new Error("history needs a task");
-          const words = alone ? [] : a.what === "history" ? [a.job!, a.task!] : [a.job!],
+          const words = alone ? [] : a.what === "history" ? [required(a.job), required(a.task)] : [required(a.job)],
             found = await run(cwd, ctx.mcpReq.signal, a.what, words, {
               env: a.env,
               annotator: a.annotator,
@@ -261,8 +262,9 @@ function server(version: string) {
           if (a.action !== "sync" && !a.job) throw new Error(`${a.action} needs a job`);
           if (a.action === "import" && !a.files?.length) throw new Error("import needs files");
           const cwd = await place(a.project),
-            traces = a.action === "import" ? await Promise.all(a.files!.map((f) => place(f, cwd))) : [],
-            words = a.action === "sync" ? [] : [a.job!, ...((a.action === "download" && a.tasks) || []), ...traces];
+            traces = a.action === "import" ? await Promise.all(required(a.files).map((f) => place(f, cwd))) : [],
+            words =
+              a.action === "sync" ? [] : [required(a.job), ...((a.action === "download" && a.tasks) || []), ...traces];
           return run(cwd, ctx.mcpReq.signal, a.action, words, {
             env: a.env,
             ...(a.action === "label" && { limit: a.limit }),
@@ -281,6 +283,8 @@ function server(version: string) {
 }
 
 export async function mcp() {
-  const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")) as {
+    version: string;
+  };
   serveStdio(() => server(version), { onerror: (e) => console.error(e.message) });
 }

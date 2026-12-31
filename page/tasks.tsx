@@ -1,3 +1,4 @@
+import { required } from "../src/required.ts";
 // The list of a job's tasks. It shows what is open, what has changed, what waits for another task, and where files are.
 import { Ban, Check, Circle, CloudDownload, Lock, RotateCcw, Search, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -47,26 +48,26 @@ export function TaskList({ job, filter }: { job: JobInfo; filter: Filter }) {
     latest = useRef(filter);
   latest.current = filter;
   useEffect(() => {
-    keepList(job.id, filter);
+    keepList(job.id, latest.current);
     setMost(PART);
-  }, [key]);
+  }, [key, job.id]);
   useEffect(() => {
     let gone = false;
-    rowsOf(job.id, filter, most).then(
+    rowsOf(job.id, latest.current, most).then(
       (page) => gone || (setGot({ key, ...page }), setError("")),
       (e: Error) => gone || setError(online ? `${e.message}.` : "The list is shown when the connection is back."),
     );
     return () => {
       gone = true;
     };
-  }, [key, most, overview?.revision, online]);
+  }, [key, job.id, most, overview?.revision, online]);
   const set = (change: Filter) => filterList(job.id, { ...latest.current, ...change });
   // Not with every letter: a search reads all titles.
   useEffect(() => {
     if (typed === search) return;
-    const wait = setTimeout(() => set({ search: typed || undefined }), 250);
+    const wait = setTimeout(() => filterList(job.id, { ...latest.current, search: typed || undefined }), 250);
     return () => clearTimeout(wait);
-  }, [typed]);
+  }, [typed, search, job.id]);
 
   const steps = job.categories.filter((c) => c.tasks),
     titles = new Map(job.categories.map((c) => [c.path, c.title]));
@@ -87,7 +88,12 @@ export function TaskList({ job, filter }: { job: JobInfo; filter: Filter }) {
         {job.intro && <p className="whitespace-pre-line text-muted-foreground">{job.intro}</p>}
       </div>
       {job.tasks > 0 && (
-        <Button className="h-12 w-full text-base" onClick={() => begin(job.id, { category })}>
+        <Button
+          className="h-12 w-full text-base"
+          onClick={() => {
+            begin(job.id, { category }).catch(console.error);
+          }}
+        >
           {!job.annotated ? "Start" : job.annotated < job.tasks ? "Continue" : "Review the annotations"}
           {category && ` with ${titles.get(category) ?? category}`}
         </Button>
@@ -185,9 +191,9 @@ export function TaskList({ job, filter }: { job: JobInfo; filter: Filter }) {
               );
             })}
           </ul>
-          {rows.length < got!.total && (
+          {rows.length < required(got).total && (
             <Button variant="outline" className="h-11 w-full" onClick={() => setMost(rows.length + PART)}>
-              Show more ({rows.length.toLocaleString()} of {got!.total.toLocaleString()})
+              Show more ({rows.length.toLocaleString()} of {required(got).total.toLocaleString()})
             </Button>
           )}
         </>

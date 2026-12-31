@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 // Everything annotate can do, without any way of talking to it. The HTTP server, the command line and so also the web
 // page and the Mac app use this one class.
 import { createHash, randomBytes } from "node:crypto";
@@ -84,7 +85,7 @@ export interface Audit {
   picks: Pick[];
 }
 /** What a person is asked about each step of an agent, unless the import brings its own questions. */
-const STEPS = {
+const STEPS: Omit<Head, "id"> = {
   title: "Check what the agent did",
   intro:
     "Each task is one step of an agent. Judge only the step itself, with what the agent could know at that time. Choose “Wrong” only if you can see a clear mistake.",
@@ -129,7 +130,9 @@ export class Backend {
   /** Calls back on every change. Returns a function that ends it. */
   listen(l: (e: Event) => void) {
     this.#listeners.add(l);
-    return () => void this.#listeners.delete(l);
+    return () => {
+      this.#listeners.delete(l);
+    };
   }
   #tell = (e: Event) => this.#listeners.forEach((l) => l(e));
   #told = 0;
@@ -201,7 +204,7 @@ export class Backend {
       title: this.title,
       annotator,
       revision: store.revision,
-      unread: store.q("SELECT count(*) n FROM tasks WHERE fresh = 0").get()!.n as number,
+      unread: required(store.q("SELECT count(*) n FROM tasks WHERE fresh = 0").get()).n as number,
       remote: this.syncs,
       syncing: this.#syncing > 0,
       jobs: store.jobs().map((head) => this.#info(head)),
@@ -222,8 +225,9 @@ export class Backend {
       runs: (
         store.q("SELECT id, body FROM runs WHERE job = ? ORDER BY at").all(head.id) as { id: string; body: string }[]
       ).map(({ id, body }) => {
-        const { model, at } = JSON.parse(body);
-        const n = store.q("SELECT count(*) n FROM labels WHERE job = ? AND run = ?").get(head.id, id)!.n as number;
+        const { model, at } = JSON.parse(body) as { model: string; at: string };
+        const n = required(store.q("SELECT count(*) n FROM labels WHERE job = ? AND run = ?").get(head.id, id))
+          .n as number;
         return { id, model, at, labelled: n };
       }),
     };
@@ -231,7 +235,7 @@ export class Backend {
   #audits(job: string): AuditInfo[] {
     const all = this.store.q("SELECT body FROM audits WHERE job = ? ORDER BY at").all(job) as { body: string }[];
     return all.map(({ body }) => {
-      const a: Audit = JSON.parse(body),
+      const a = JSON.parse(body) as Audit,
         scope = { audit: a.id, annotator: this.annotator },
         annotated = this.store.count(job, { ...scope, show: "annotated" }),
         off = this.store.count(job, { ...scope, show: "disabled" }),
@@ -394,8 +398,8 @@ export class Backend {
       found = info && (await soundOf(read, info.size).catch(() => undefined));
     if (!found) return found;
     async function* bytes() {
-      yield found!.head;
-      yield* bytesOf(read, found!.parts);
+      yield required(found).head;
+      yield* bytesOf(read, required(found).parts);
     }
     return { size: found.size, bytes: bytes() };
   }
@@ -404,8 +408,8 @@ export class Backend {
   async prints(job: string, save: string): Promise<Print[] | undefined> {
     const at = `${job}/prints/${save}.json`;
     if (!this.#saved(job, save) || !(await this.#has(at))) return;
-    if (!(await this.files.stat(at))) await this.files.write(at, await this.#o.remote!.read(at));
-    return JSON.parse(Buffer.from(await this.files.read(at)).toString()).parts;
+    if (!(await this.files.stat(at))) await this.files.write(at, await required(this.#o.remote).read(at));
+    return (JSON.parse(Buffer.from(await this.files.read(at)).toString()) as { parts: Print[] }).parts;
   }
   /** Keeps the prints of an annotation. A client makes them, because only it can decode every kind of file. */
   async print(job: string, save: string, raw: unknown): Promise<{ parts: number }> {
@@ -424,7 +428,7 @@ export class Backend {
   }
   #saved(job: string, save: string): Saved | undefined {
     const row = this.store.q("SELECT body FROM annotations WHERE save = ? AND job = ?").get(save, job);
-    return row && JSON.parse(row.body as string);
+    return row && (JSON.parse(row.body as string) as Saved);
   }
 
   /** Keeps an image or a recording that a person adds to an annotation. The same file is stored once. */
@@ -435,7 +439,7 @@ export class Backend {
     const file = `files/${createHash("sha256").update(data).digest("hex")}.${kind.ending}`,
       at = `${job}/${file}`;
     // A damaged copy is replaced.
-    if (!(await this.files.stat(at)) || (await hashOf(this.files, at)) !== ATTACHED.exec(file)![1]) {
+    if (!(await this.files.stat(at)) || (await hashOf(this.files, at)) !== required(ATTACHED.exec(file))[1]) {
       await this.files.write(at, data);
       this.#share(at, data);
     }
@@ -521,7 +525,7 @@ export class Backend {
     if ("problem" in found) throw new Error(found.problem);
     const { head, now } = found;
     if (now.task?.disabled) throw new Refused(`this task is disabled: ${now.task.disabled}`);
-    if (now.stale) throw new Refused(now.problem!);
+    if (now.stale) throw new Refused(required(now.problem));
     if (now.problem) throw new Error(now.problem);
     if (!now.task || !now.material) throw new Error("this task is not downloaded");
     if (now.material !== m.material) throw new Refused("this task has changed. Annotate it again");
@@ -616,7 +620,7 @@ export class Backend {
     const open = `FROM tasks i LEFT JOIN labels l ON l.job = i.job AND l.run = :run AND l.task = i.id
       WHERE i.job = :job AND i.problem IS NULL AND i.disabled IS NULL ${o.download ? "" : "AND i.state = 'here'"}
       AND (l.task IS NULL OR (i.material IS NOT NULL AND l.material <> i.material))`;
-    l.total = store.q(`SELECT count(*) n ${open}`).get({ run, job })!.n as number;
+    l.total = required(store.q(`SELECT count(*) n ${open}`).get({ run, job })).n as number;
     if (o.limit) l.total = Math.min(l.total, o.limit);
     let batch: string[] = [],
       since = Date.now(),
@@ -634,7 +638,7 @@ export class Backend {
           .q(`SELECT i.pos, i.id ${open} AND (i.pos, i.id) > (:pos, :id) ORDER BY i.pos, i.id LIMIT 100`)
           .all({ run, job, ...from }) as { pos: number; id: string }[];
         if (!rows.length) break;
-        from = { ...rows.at(-1)! };
+        from = { ...required(rows.at(-1)) };
         for (const { id } of rows) {
           if (this.#stop || l.done >= l.total) break;
           if (o.download) await this.download(job, [id]);
@@ -685,7 +689,7 @@ export class Backend {
     const labels = store.db.prepare(`SELECT l.body FROM labels l JOIN tasks i ON i.job = l.job AND i.id = l.task
       WHERE l.job = ? AND l.run = ? AND i.problem IS NULL AND i.disabled IS NULL AND (i.material IS NULL OR i.material = l.material)`);
     for (const { body } of labels.iterate(job, run.id) as Iterable<{ body: string }>) {
-      const l: Label = JSON.parse(body),
+      const l = JSON.parse(body) as Label,
         // Tasks the model could not label stay in. Leaving them out would hide what it is bad at.
         value = typeof l.values?.[field.key] === "string" ? (l.values[field.key] as string) : "";
       tasks.push({ task: l.task, material: l.material, value });
@@ -698,11 +702,11 @@ export class Backend {
       seed = o.seed ?? randomBytes(8).toString("hex"),
       order = new Map<string, number>();
     const picks: Pick[] = tasks
-      .map((i, n) => ({ ...i, chance: chance[n]! }))
+      .map((i, n) => ({ ...i, chance: chance[n] }))
       .filter((p) => draw(seed, p.task) < p.chance);
     for (const p of picks) order.set(p.task, draw(`${seed} order`, p.task));
     // Mixed, so the place in the list does not give away how sure the model was.
-    picks.sort((a, b) => order.get(a.task)! - order.get(b.task)!);
+    picks.sort((a, b) => required(order.get(a.task)) - required(order.get(b.task)));
     const at = new Date().toISOString(),
       id = `${at.slice(0, 16).replace(/[-:]/g, "").replace("T", "-")}-${seed.slice(0, 4)}`;
     const audit: Audit = {
@@ -710,7 +714,7 @@ export class Backend {
       job,
       question: field.key,
       run: run.id,
-      model: JSON.parse(run.body).model,
+      model: (JSON.parse(run.body) as { model: string }).model,
       at,
       budget,
       seed,
@@ -735,13 +739,15 @@ export class Backend {
     if (!runs.length)
       throw new Refused(`no steps found${unknown.length ? `. These are no traces: ${unknown.join(", ")}` : ""}`);
     const at = `${job}/job.json`,
-      old = (await this.files.stat(at)) && JSON.parse(Buffer.from(await this.files.read(at)).toString());
+      old =
+        (await this.files.stat(at)) &&
+        (JSON.parse(Buffer.from(await this.files.read(at)).toString()) as Job & { items?: Task[] });
     if (old && (old.tasks || old.items))
       throw new Refused(`${job} has its tasks in job.json. Import into a job of its own`);
     if (old && (o.questions || o.title))
       throw new Refused(`${job} is there already, with its questions and its title. Change them in ${at}`);
     const given = Array.isArray(o.questions) ? { fields: o.questions } : (o.questions as object | undefined);
-    const head = old ?? { ...STEPS, ...given, id: job, ...(o.title && { title: o.title }) };
+    const head: Job = old ?? { ...STEPS, ...given, id: job, ...(o.title && { title: o.title }) };
     let tasks = runs.flatMap((run) =>
       run.steps.flatMap((s, n) => (!o.steps || o.steps.includes(s.kind) ? [{ run, n, id: `${run.id}/${n}` }] : [])),
     );
@@ -749,7 +755,7 @@ export class Backend {
     if (o.limit !== undefined && tasks.length > o.limit) {
       // By chance, but the same ones every time.
       const by = new Map(tasks.map((t) => [t, draw(job, t.id)]));
-      tasks = tasks.sort((a, b) => by.get(a)! - by.get(b)!).slice(0, o.limit);
+      tasks = tasks.sort((a, b) => required(by.get(a)) - required(by.get(b))).slice(0, o.limit);
     }
     const there = new Set((head.categories ?? []).map((c: { id: string }) => c.id)),
       used = new Set(tasks.map((t) => t.run)),
@@ -759,7 +765,7 @@ export class Backend {
       next = { ...head, categories: [...(head.categories ?? []), ...added] },
       wrong = mistakes(next);
     if (!wrong.length) {
-      const first = taskOf(tasks[0]!.run, tasks[0]!.n);
+      const first = taskOf(tasks[0].run, tasks[0].n);
       wrong.push(...readTask(next, first.id, first).found);
     }
     if (wrong.length) throw new Refused(wrong.join("; "));
@@ -799,14 +805,14 @@ export class Backend {
       by = new Map<string, Map<string, Saved>>();
     for (const s of this.store.current(job)) {
       if (!by.has(s.annotator)) by.set(s.annotator, new Map());
-      by.get(s.annotator)!.set(s.task, s);
+      required(by.get(s.annotator)).set(s.task, s);
     }
     const names = [...by.keys()].sort(),
       pairs: Agreement["pairs"] = [];
     for (const [n, a] of names.entries())
       for (const b of names.slice(n + 1)) {
-        const both = [...by.get(a)!.values()].flatMap((x) => {
-          const y = by.get(b)!.get(x.task);
+        const both = [...required(by.get(a)).values()].flatMap((x) => {
+          const y = required(by.get(b)).get(x.task);
           return y ? [[x, y] as const] : [];
         });
         const compare = (f: Field, option: string | undefined, word: (s: Saved) => string): AgreementOn[] => {
@@ -827,7 +833,7 @@ export class Backend {
       }
     return {
       job,
-      annotators: Object.fromEntries(names.map((n) => [n, by.get(n)!.size])),
+      annotators: Object.fromEntries(names.map((n) => [n, required(by.get(n)).size])),
       pairs,
       left: head.fields.filter((f) => f.type !== "choice" && f.type !== "flags").map((f) => f.key),
     };
@@ -841,7 +847,7 @@ export class Backend {
       .q(`SELECT body FROM audits WHERE job = ? ${id ? "AND id = ?" : ""} ORDER BY at DESC LIMIT 1`)
       .get(...(id ? [job, id] : [job])) as { body: string } | undefined;
     if (!row) throw new Refused(id ? `there is no audit ${id}` : `${job} has no audit. Run annotate audit first`);
-    const a: Audit = JSON.parse(row.body),
+    const a = JSON.parse(row.body) as Audit,
       field = head.fields.find((f) => f.key === a.question);
     if (!field) throw new Refused(`the question "${a.question}" is no longer in ${job}`);
     let changed = 0,
@@ -863,7 +869,7 @@ export class Backend {
       ? []
       : a.picks.map((p, n) => ({
           ...p,
-          person: String(annotations[n]!.findLast((x) => x.at <= end)!.values[a.question]),
+          person: String(required(annotations[n].findLast((x) => x.at <= end)).values[a.question]),
         }));
     const names = new Map((field.options ?? []).map((o) => [o.value, o.label]));
     const values = new Set([

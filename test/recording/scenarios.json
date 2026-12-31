@@ -1,0 +1,971 @@
+{
+  "about": "What hands do on the waveform of fixture/sounds, 6 seconds long, and what has to come of it. test/recording.test.ts does it in a browser, with a mouse and with a finger, and app/Tests/RecordingTests.swift in the Mac app's web view with the events of macOS. A place is [part of the width, wave | ruler | map]. An expected number is [least, most]. Every expectation has a few seconds to come true, and `still` that long to stay true. `lost` is the side of the view that the marker is on, or 0. `pictures` is how many different views could be seen since the last step of a hand, so a few of them mean that the view did not jump. After `reload`, everything has to be as it was before. `resize` makes the window that part of its first width.",
+  "scenarios": [
+    {
+      "name": "drawing towards the right side moves the view on",
+      "steps": [
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "expect": {
+            "view": [
+              [2.2, 2.3],
+              [3.7, 3.8]
+            ]
+          }
+        },
+        {
+          "press": [0.5, "wave"]
+        },
+        {
+          "move": [0.99, "wave"]
+        },
+        {
+          "expect": {
+            "view": [
+              [2.9, 6],
+              [4.4, 6]
+            ]
+          }
+        },
+        {
+          "release": true
+        },
+        {
+          "expect": {
+            "sections": [
+              [
+                [2.95, 3.05],
+                [4.3, 6]
+              ]
+            ],
+            "span": [1.49, 1.51]
+          }
+        },
+        {
+          "still": 0.5
+        }
+      ]
+    },
+    {
+      "name": "drawing towards the left side moves the view back",
+      "steps": [
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "press": [0.5, "wave"]
+        },
+        {
+          "move": [0.01, "wave"]
+        },
+        {
+          "expect": {
+            "view": [
+              [0, 1.6],
+              [1.5, 3.1]
+            ]
+          }
+        },
+        {
+          "release": true
+        },
+        {
+          "expect": {
+            "sections": [
+              [
+                [0, 1.7],
+                [2.95, 3.05]
+              ]
+            ],
+            "span": [1.49, 1.51]
+          }
+        },
+        {
+          "still": 0.5
+        }
+      ]
+    },
+    {
+      "name": "it goes on outside of the waveform, up to the end of the recording",
+      "steps": [
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "press": [0.5, "wave"]
+        },
+        {
+          "move": [1.02, "wave"]
+        },
+        {
+          "expect": {
+            "view": [
+              [4.49, 4.51],
+              [6, 6]
+            ]
+          }
+        },
+        {
+          "release": true
+        },
+        {
+          "expect": {
+            "sections": [
+              [
+                [2.95, 3.05],
+                [5.99, 6]
+              ]
+            ],
+            "span": [1.49, 1.51]
+          }
+        }
+      ]
+    },
+    {
+      "name": "it stops when the hand comes back",
+      "steps": [
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "press": [0.5, "wave"]
+        },
+        {
+          "move": [0.97, "wave"]
+        },
+        {
+          "expect": {
+            "view": [
+              [2.8, 6],
+              [3.5, 6]
+            ]
+          }
+        },
+        {
+          "move": [0.6, "wave"]
+        },
+        {
+          "still": 0.5
+        },
+        {
+          "release": true
+        },
+        {
+          "still": 0.3
+        }
+      ]
+    },
+    {
+      "name": "the edge of a section takes the view along too",
+      "steps": [
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "press": [0.3, "wave"]
+        },
+        {
+          "move": [0.6, "wave"]
+        },
+        {
+          "release": true
+        },
+        {
+          "expect": {
+            "sections": [
+              [
+                [2.65, 2.75],
+                [3.1, 3.2]
+              ]
+            ]
+          }
+        },
+        {
+          "press": [0.6, "wave"]
+        },
+        {
+          "move": [0.99, "wave"]
+        },
+        {
+          "expect": {
+            "view": [
+              [2.9, 6],
+              [4.4, 6]
+            ]
+          }
+        },
+        {
+          "release": true
+        },
+        {
+          "expect": {
+            "sections": [
+              [
+                [2.65, 2.75],
+                [4.3, 6]
+              ]
+            ],
+            "span": [1.49, 1.51]
+          }
+        },
+        {
+          "still": 0.5
+        }
+      ]
+    },
+    {
+      "name": "a section away from the sides leaves the view alone",
+      "steps": [
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "press": [0.3, "wave"]
+        },
+        {
+          "move": [0.7, "wave"]
+        },
+        {
+          "still": 0.5
+        },
+        {
+          "release": true
+        },
+        {
+          "expect": {
+            "sections": [
+              [
+                [2.65, 2.75],
+                [3.25, 3.35]
+              ]
+            ],
+            "view": [
+              [2.2, 2.3],
+              [3.7, 3.8]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a section can begin at a side and be drawn away from it",
+      "steps": [
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "press": [0.99, "wave"]
+        },
+        {
+          "move": [0.6, "wave"]
+        },
+        {
+          "still": 0.5
+        },
+        {
+          "release": true
+        },
+        {
+          "expect": {
+            "sections": [
+              [
+                [3.1, 3.2],
+                [3.7, 3.75]
+              ]
+            ],
+            "view": [
+              [2.2, 2.3],
+              [3.7, 3.8]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "with all of it on the screen there is nowhere to go",
+      "steps": [
+        {
+          "press": [0.5, "wave"]
+        },
+        {
+          "move": [0.99, "wave"]
+        },
+        {
+          "still": 0.4
+        },
+        {
+          "release": true
+        },
+        {
+          "expect": {
+            "sections": [
+              [
+                [2.95, 3.05],
+                [5.9, 6]
+              ]
+            ],
+            "view": [
+              [0, 0],
+              [6, 6]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "drawing while it plays is not taken back to the sound",
+      "steps": [
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "tap": "Play"
+        },
+        {
+          "expect": {
+            "playing": true,
+            "lost": 0,
+            "span": [0.74, 0.76]
+          }
+        },
+        {
+          "drag": [
+            [0.95, "map"],
+            [0.96, "map"]
+          ]
+        },
+        {
+          "press": [0.5, "wave"]
+        },
+        {
+          "move": [0.01, "wave"]
+        },
+        {
+          "expect": {
+            "view": [
+              [3, 4.9],
+              [3.7, 5.7]
+            ]
+          }
+        },
+        {
+          "release": true
+        },
+        {
+          "expect": {
+            "playing": true
+          }
+        },
+        {
+          "still": 0.4
+        },
+        {
+          "expect": {
+            "playing": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "the view follows the sound, until a hand moves it away, and again after Play",
+      "steps": [
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "tap": "Play"
+        },
+        {
+          "expect": {
+            "playing": true,
+            "lost": 0,
+            "span": [0.74, 0.76]
+          }
+        },
+        {
+          "expect": {
+            "playing": true,
+            "view": [
+              [0.5, 2],
+              [1.2, 2.8]
+            ]
+          }
+        },
+        {
+          "drag": [
+            [0.95, "map"],
+            [0.97, "map"]
+          ]
+        },
+        {
+          "expect": {
+            "view": [
+              [5.2, 5.3],
+              [6, 6]
+            ]
+          }
+        },
+        {
+          "expect": {
+            "lost": -1
+          }
+        },
+        {
+          "still": 0.6
+        },
+        {
+          "expect": {
+            "playing": true
+          }
+        },
+        {
+          "tap": "Pause"
+        },
+        {
+          "expect": {
+            "playing": false
+          }
+        },
+        {
+          "tap": "Play"
+        },
+        {
+          "expect": {
+            "playing": true,
+            "view": [
+              [0.5, 5],
+              [1.2, 5.8]
+            ],
+            "lost": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "the ruler and the part below move the view and draw nothing",
+      "steps": [
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "drag": [
+            [0.8, "ruler"],
+            [0.3, "ruler"]
+          ]
+        },
+        {
+          "expect": {
+            "view": [
+              [2.95, 3.05],
+              [4.45, 4.55]
+            ],
+            "sections": []
+          }
+        },
+        {
+          "drag": [
+            [0.5, "map"],
+            [0.25, "map"]
+          ]
+        },
+        {
+          "expect": {
+            "view": [
+              [0.7, 0.8],
+              [2.2, 2.3]
+            ],
+            "sections": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "a section that is chosen in the list comes back to the screen",
+      "steps": [
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "press": [0.3, "wave"]
+        },
+        {
+          "move": [0.6, "wave"]
+        },
+        {
+          "release": true
+        },
+        {
+          "drag": [
+            [0.9, "map"],
+            [0.95, "map"]
+          ]
+        },
+        {
+          "expect": {
+            "view": [
+              [4.4, 4.5],
+              [5.9, 6]
+            ]
+          }
+        },
+        {
+          "tap": "Play section 1"
+        },
+        {
+          "expect": {
+            "view": [
+              [1.6, 2.7],
+              [3.1, 4.3]
+            ],
+            "span": [1.49, 1.51]
+          }
+        }
+      ]
+    },
+    {
+      "name": "the keyboard zooms, marks and removes",
+      "steps": [
+        {
+          "drag": [
+            [0.5, "wave"],
+            [0.7, "wave"]
+          ]
+        },
+        {
+          "expect": {
+            "sections": [
+              [
+                [2.9, 3.1],
+                [4.1, 4.3]
+              ]
+            ]
+          }
+        },
+        {
+          "key": "+"
+        },
+        {
+          "expect": {
+            "span": [2.99, 3.01]
+          }
+        },
+        {
+          "key": "-"
+        },
+        {
+          "expect": {
+            "span": [6, 6]
+          }
+        },
+        {
+          "key": "+"
+        },
+        {
+          "key": "0"
+        },
+        {
+          "expect": {
+            "span": [6, 6]
+          }
+        },
+        {
+          "key": "Backspace"
+        },
+        {
+          "expect": {
+            "sections": []
+          }
+        },
+        {
+          "key": "Home"
+        },
+        {
+          "key": "m"
+        },
+        {
+          "key": "End"
+        },
+        {
+          "key": "m"
+        },
+        {
+          "expect": {
+            "sections": [
+              [
+                [0, 0],
+                [6, 6]
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "two fingers zoom where they are",
+      "steps": [
+        {
+          "pinch": 2,
+          "at": 0.25
+        },
+        {
+          "expect": {
+            "view": [
+              [0.6, 0.9],
+              [3.6, 3.9]
+            ],
+            "span": [2.8, 3.2],
+            "sections": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "the wheel moves the view sideways, and the page up and down",
+      "only": "mouse",
+      "steps": [
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "scroll": [2000, 0]
+        },
+        {
+          "expect": {
+            "view": [
+              [4.49, 4.51],
+              [6, 6]
+            ],
+            "sections": []
+          }
+        },
+        {
+          "scroll": [0, -30]
+        },
+        {
+          "still": 0.3
+        }
+      ]
+    },
+    {
+      "name": "the view goes on by itself before the marker leaves, and one can see how",
+      "steps": [
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "expect": {
+            "view": [
+              [1.5, 1.5],
+              [4.5, 4.5]
+            ],
+            "lost": -1
+          }
+        },
+        {
+          "tap": "Play"
+        },
+        {
+          "expect": {
+            "playing": true,
+            "view": [
+              [0, 0],
+              [3, 3]
+            ],
+            "lost": 0,
+            "pictures": [8, 200]
+          }
+        },
+        {
+          "expect": {
+            "playing": true,
+            "view": [
+              [2.0, 2.4],
+              [5.0, 5.4]
+            ],
+            "lost": 0,
+            "marker": [2.6, 4]
+          }
+        },
+        {
+          "tap": "Pause"
+        },
+        {
+          "still": 0.4
+        }
+      ]
+    },
+    {
+      "name": "paused, only a hand or a key moves the view, and a button brings the marker back",
+      "steps": [
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "expect": {
+            "view": [
+              [2.25, 2.25],
+              [3.75, 3.75]
+            ],
+            "lost": -1,
+            "marker": [0, 0],
+            "pictures": [8, 200]
+          }
+        },
+        {
+          "still": 0.5
+        },
+        {
+          "tap": "Back to the marker"
+        },
+        {
+          "expect": {
+            "view": [
+              [0, 0],
+              [1.5, 1.5]
+            ],
+            "lost": 0,
+            "pictures": [8, 200]
+          }
+        },
+        {
+          "press": [0.97, "wave"]
+        },
+        {
+          "release": true
+        },
+        {
+          "expect": {
+            "marker": [1.4, 1.5]
+          }
+        },
+        {
+          "still": 0.4
+        },
+        {
+          "expect": {
+            "view": [
+              [0, 0],
+              [1.5, 1.5]
+            ]
+          }
+        },
+        {
+          "key": "End"
+        },
+        {
+          "expect": {
+            "view": [
+              [4.5, 4.5],
+              [6, 6]
+            ],
+            "lost": 0,
+            "marker": [6, 6]
+          }
+        },
+        {
+          "drag": [
+            [0.1, "map"],
+            [0.05, "map"]
+          ]
+        },
+        {
+          "expect": {
+            "view": [
+              [0, 0],
+              [1.5, 1.5]
+            ],
+            "lost": 1
+          }
+        },
+        {
+          "still": 0.4
+        },
+        {
+          "tap": "Back to the marker"
+        },
+        {
+          "expect": {
+            "view": [
+              [4.5, 4.5],
+              [6, 6]
+            ],
+            "lost": 0
+          }
+        },
+        {
+          "key": "Home"
+        },
+        {
+          "expect": {
+            "view": [
+              [0, 0],
+              [1.5, 1.5]
+            ],
+            "lost": 0,
+            "marker": [0, 0]
+          }
+        }
+      ]
+    },
+    {
+      "name": "after the page loads again, it is as it was",
+      "steps": [
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "tap": "Zoom in"
+        },
+        {
+          "drag": [
+            [0.7, "map"],
+            [0.73, "map"]
+          ]
+        },
+        {
+          "press": [0.4, "wave"]
+        },
+        {
+          "release": true
+        },
+        {
+          "expect": {
+            "view": [
+              [3.55, 3.75],
+              [5.05, 5.25]
+            ],
+            "marker": [4.1, 4.4],
+            "lost": 0
+          }
+        },
+        {
+          "reload": true
+        },
+        {
+          "still": 0.3
+        },
+        {
+          "drag": [
+            [0.3, "map"],
+            [0.2, "map"]
+          ]
+        },
+        {
+          "expect": {
+            "view": [
+              [0.4, 0.5],
+              [1.9, 2.0]
+            ],
+            "lost": 1
+          }
+        },
+        {
+          "reload": true
+        },
+        {
+          "expect": {
+            "lost": 1
+          }
+        },
+        {
+          "still": 0.3
+        },
+        {
+          "resize": 0.7
+        },
+        {
+          "expect": {
+            "view": [
+              [0.4, 0.5],
+              [1.9, 2.0]
+            ],
+            "span": [1.49, 1.51]
+          }
+        },
+        {
+          "reload": true
+        },
+        {
+          "resize": 1
+        },
+        {
+          "expect": {
+            "lost": 1,
+            "span": [1.49, 1.51]
+          }
+        },
+        {
+          "tap": "Play"
+        },
+        {
+          "expect": {
+            "playing": true,
+            "lost": 0
+          }
+        },
+        {
+          "reload": true
+        },
+        {
+          "expect": {
+            "playing": false,
+            "lost": 0
+          }
+        },
+        {
+          "still": 0.3
+        }
+      ]
+    }
+  ]
+}

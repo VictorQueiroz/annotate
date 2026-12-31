@@ -1,0 +1,39 @@
+{
+  "id": "film",
+  "title": "Demo: mark what moves in a video",
+  "intro": "Invented material. Mark when each shape is there. If you like, also select where it is in the picture.",
+  "source": "material check",
+  "fields": [
+    {
+      "key": "shapes",
+      "ask": "Which shapes are there, and when?",
+      "type": "sections",
+      "regions": true,
+      "fields": [
+        {
+          "key": "colour",
+          "ask": "What colour is it?",
+          "type": "choice",
+          "options": [
+            { "value": "red", "label": "Red" },
+            { "value": "blue", "label": "Blue" }
+          ]
+        }
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "f1",
+      "title": "Two shapes",
+      "media": [
+        {
+          "type": "video",
+          "file": "media/shapes.webm",
+          "alt": "A red square and then a blue rectangle move over a dark background",
+          "sha256": "986bf98a25099e4b9a452e56d81bda5f24611bb075c8bbbb9113ba181339b603"
+        }
+      ]
+    }
+  ]
+}

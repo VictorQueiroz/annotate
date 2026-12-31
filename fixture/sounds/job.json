@@ -1,0 +1,57 @@
+{
+  "id": "sounds",
+  "title": "Demo: mark the tones",
+  "intro": "Invented material. Draw on the waveform to mark a part of it.",
+  "source": "material check",
+  "categories": [
+    {
+      "id": "listen",
+      "title": "Listen",
+      "categories": [
+        { "id": "mark", "title": "Mark", "intro": "Mark each tone from its start to its end." },
+        { "id": "check", "title": "Check", "intro": "Listen once more, and mark only what you are sure of." }
+      ]
+    }
+  ],
+  "fields": [
+    {
+      "key": "tones",
+      "ask": "Where are the tones?",
+      "type": "sections",
+      "fields": [
+        {
+          "key": "pitch",
+          "ask": "What is it?",
+          "type": "choice",
+          "options": [
+            { "value": "high", "label": "A high tone" },
+            { "value": "low", "label": "A low tone" }
+          ]
+        }
+      ]
+    },
+    { "key": "files", "ask": "Something to add?", "type": "files", "optional": true }
+  ],
+  "tasks": [
+    {
+      "id": "s1",
+      "title": "Five tones",
+      "category": "listen/mark",
+      "media": [
+        {
+          "type": "audio",
+          "file": "media/tones.wav",
+          "alt": "Five tones",
+          "sha256": "5e7ad354dedb7f694156e960424d78d48e2b44fc80da103188777edcd72313f4"
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "title": "The same tones again",
+      "category": "listen/check",
+      "relations": [{ "kind": "after", "task": "s1" }],
+      "media": [{ "type": "audio", "file": "media/tones.wav", "alt": "Five tones" }]
+    }
+  ]
+}

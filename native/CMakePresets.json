@@ -1,0 +1,18 @@
+{
+  "version": 6,
+  "configurePresets": [
+    { "name": "base", "hidden": true, "generator": "Ninja", "binaryDir": "${sourceDir}/build/${presetName}" },
+    {
+      "name": "wasm",
+      "inherits": "base",
+      "toolchainFile": "${sourceDir}/wasm.cmake",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    { "name": "test", "inherits": "base", "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" } }
+  ],
+  "buildPresets": [
+    { "name": "wasm", "configurePreset": "wasm" },
+    { "name": "test", "configurePreset": "test" }
+  ],
+  "testPresets": [{ "name": "test", "configurePreset": "test", "output": { "outputOnFailure": true } }]
+}

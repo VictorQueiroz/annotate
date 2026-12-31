@@ -1,0 +1,8 @@
+node_modules
+dist
+.env*
+
+*.xcodeproj
+app/build/
+native/build/
+.serena/

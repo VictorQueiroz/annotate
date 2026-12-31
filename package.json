@@ -1,0 +1,69 @@
+{
+  "name": "@victorqueiroz/annotate",
+  "version": "0.17.0",
+  "description": "Ask a person questions about your project's material, on their phone, from JSON files in a folder",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/VictorQueiroz/annotate.git"
+  },
+  "bin": {
+    "annotate": "dist/cli.js"
+  },
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "GUIDE.md",
+    "API.md",
+    "PAPERS.md",
+    "app/Model"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && vite build",
+    "prepare": "npm run build",
+    "format": "prettier --write .",
+    "check": "tsc -p tsconfig.json && prettier --check . && npm run build && node --test --test-concurrency=1 test/*.test.ts",
+    "native": "node native/build.ts",
+    "profile": "npm run build && node test/profile.ts",
+    "profile:video": "npm run build && node test/profile-video.ts",
+    "test:iphone": "npm run build && node test/iphone.ts",
+    "test:ios": "npm run build && node --test test/ios.test.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
+    "aws4fetch": "1.0.20",
+    "qrcode-terminal": "0.12.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@ludic-labs/assembly": "0.6.0",
+    "@modelcontextprotocol/client": "2.6.0",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "24.19.2",
+    "@types/qrcode-terminal": "0.12.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.4.0",
+    "@webgpu/types": "0.1.74",
+    "class-variance-authority": "0.7.1",
+    "cn": "0.5.2",
+    "lucide-react": "1.95.0",
+    "ludic-canvas": "0.12.0",
+    "playwright": "1.64.1",
+    "prettier": "3.9.10",
+    "radix-ui": "1.9.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "7.0.2",
+    "vite": "8.4.5"
+  }
+}

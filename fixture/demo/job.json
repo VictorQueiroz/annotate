@@ -1,0 +1,47 @@
+{
+  "id": "demo",
+  "title": "Demo: check three statements",
+  "intro": "Invented material.",
+  "source": "material check",
+  "fields": [
+    {
+      "key": "problems",
+      "ask": "Is something wrong?",
+      "type": "flags",
+      "options": [
+        { "value": "speaker", "label": "Wrong speaker" },
+        { "value": "playback", "label": "Clip does not play", "noClip": true }
+      ]
+    },
+    {
+      "key": "statement",
+      "ask": "Which statement fits?",
+      "type": "choice",
+      "options": [
+        { "value": "own", "label": "Write another one", "write": true },
+        { "value": "cant_tell", "label": "I can't tell" }
+      ]
+    }
+  ],
+  "tasks": [
+    {
+      "id": "d1",
+      "text": [{ "words": "We tested every bolt." }, { "words": "The bridge is safe.", "marked": true }],
+      "options": { "statement": [{ "value": "draft", "label": "The new bridge is safe.", "badge": "Draft" }] }
+    },
+    {
+      "id": "d2",
+      "text": [
+        { "words": "We tested every bolt." },
+        { "words": "I guess a bigger library might be nice.", "marked": true }
+      ],
+      "options": { "statement": [{ "value": "draft", "label": "The town needs a bigger library.", "badge": "Draft" }] }
+    },
+    {
+      "id": "d3",
+      "text": [{ "words": "We tested every bolt." }, { "words": "The meeting was moved.", "marked": true }],
+      "options": { "statement": [{ "value": "draft", "label": "The meeting was moved.", "badge": "Draft" }] },
+      "video": { "youtube": "none", "clip": [1, 3] }
+    }
+  ]
+}

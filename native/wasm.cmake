@@ -1,0 +1,11 @@
+# Clang from LLVM with a WASI system root. No Emscripten: page/wave.ts is all the JavaScript there is.
+set(CMAKE_SYSTEM_NAME WASI)
+set(CMAKE_SYSTEM_PROCESSOR wasm32)
+set(CMAKE_CXX_COMPILER_TARGET wasm32-wasip1)
+set(CMAKE_SYSROOT "$ENV{WASI_SYSROOT}")
+if(NOT CMAKE_SYSROOT)
+  set(CMAKE_SYSROOT /opt/homebrew/share/wasi-sysroot)
+endif()
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+set(CMAKE_C_COMPILER_TARGET wasm32-wasip1)

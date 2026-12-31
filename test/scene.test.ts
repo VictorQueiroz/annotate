@@ -1,3 +1,4 @@
+import { required } from "../src/required.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from "node:fs";
@@ -29,7 +30,7 @@ const asset = {
   },
 };
 
-test("scene poses and motion keep the target and camera", () => {
+await test("scene poses and motion keep the target and camera", () => {
   const target = { object: "1: panel", clip: 0, yaw: 1, pitch: 0.5, zoom: 1.2 };
   const mark = { target, from: 1, to: 1, values: { note: "corner" }, written: {} };
   const values = { marks: [mark, { ...mark, to: 2 }] };
@@ -40,7 +41,7 @@ test("scene poses and motion keep the target and camera", () => {
   assert.throws(() => accept(job, { id: "video", media: [{ type: "video", file: "v.mp4" }] }, { values }));
 });
 
-test("pick a Ludic part and save its label", async (t) => {
+await test("pick a Ludic part and save its label", async (t) => {
   const jobs = mkdtempSync(join(tmpdir(), "annotate-models-")),
     dir = join(jobs, job.id);
   mkdirSync(dir);
@@ -55,7 +56,11 @@ test("pick a Ludic part and save its label", async (t) => {
     await page.getByRole("button", { name: "Save and continue" }).click();
     await page.getByText("Saved", { exact: true }).first().waitFor();
     const path = join(dir, "annotations"),
-      saved = JSON.parse(readFileSync(join(path, readdirSync(path)[0]), "utf8"));
+      saved = JSON.parse(readFileSync(join(path, readdirSync(path)[0]), "utf8")) as {
+        values: {
+          marks: { from: number; to: number; target: { object: string; clip: number }; values: { note: string } }[];
+        };
+      };
     assert.match(saved.values.marks[0].target.object, /panel/);
     assert.equal(saved.values.marks[0].values.note, "corner");
   } catch (e) {
@@ -64,7 +69,7 @@ test("pick a Ludic part and save its label", async (t) => {
   }
 });
 
-test("an external glTF buffer drives a selectable motion interval", async (t) => {
+await test("an external glTF buffer drives a selectable motion interval", async (t) => {
   const jobs = mkdtempSync(join(tmpdir(), "annotate-motion-")),
     dir = join(jobs, job.id);
   mkdirSync(dir);
@@ -114,9 +119,12 @@ test("an external glTF buffer drives a selectable motion interval", async (t) =>
   const red = () =>
     canvas.evaluate(
       (e) =>
-        (e as HTMLCanvasElement)
-          .getContext("2d")!
-          .getImageData((e as HTMLCanvasElement).width / 2, (e as HTMLCanvasElement).height / 2, 1, 1).data[0],
+        (
+          (e as HTMLCanvasElement).getContext("2d") ??
+          (() => {
+            throw Error("Missing browser fixture");
+          })()
+        ).getImageData((e as HTMLCanvasElement).width / 2, (e as HTMLCanvasElement).height / 2, 1, 1).data[0],
     );
   assert.ok((await red()) > 100);
   await page.getByLabel("Position", { exact: true }).press("End");
@@ -126,7 +134,11 @@ test("an external glTF buffer drives a selectable motion interval", async (t) =>
   await page.getByRole("button", { name: "Save and continue" }).click();
   await page.getByText("Saved", { exact: true }).first().waitFor();
   const path = join(dir, "annotations"),
-    saved = JSON.parse(readFileSync(join(path, readdirSync(path)[0]), "utf8"));
+    saved = JSON.parse(readFileSync(join(path, readdirSync(path)[0]), "utf8")) as {
+      values: {
+        marks: { from: number; to: number; target: { object: string; clip: number }; values: { note: string } }[];
+      };
+    };
   const [mark] = saved.values.marks;
   assert.deepEqual([mark.target.clip, mark.from, mark.to], [0, 0, 1]);
 });
@@ -157,7 +169,7 @@ async function open(t: import("node:test").TestContext, jobs: string, api: "auto
         for (const { prototype } of [HTMLCanvasElement, OffscreenCanvas]) {
           prototype.getContext = new Proxy(prototype.getContext, {
             apply(target, canvas, args) {
-              return args[0] === "webgl2" ? null : Reflect.apply(target, canvas, args);
+              return args[0] === "webgl2" ? null : (Reflect.apply(target, canvas, args) as RenderingContext | null);
             },
           });
         }
@@ -169,7 +181,7 @@ async function open(t: import("node:test").TestContext, jobs: string, api: "auto
   return page;
 }
 
-test("a declared PNG texture cuts a pickable hole in a glTF panel", async (t) => {
+await test("a declared PNG texture cuts a pickable hole in a glTF panel", async (t) => {
   const jobs = mkdtempSync(join(tmpdir(), "annotate-texture-")),
     dir = join(jobs, job.id);
   mkdirSync(dir);
@@ -224,12 +236,16 @@ test("a declared PNG texture cuts a pickable hole in a glTF panel", async (t) =>
   const page = await open(t, jobs);
   const canvas = page.locator("canvas[data-renderer]");
   const colors = await canvas.evaluate((e) => {
-    const ctx = (e as HTMLCanvasElement).getContext("2d")!;
+    const ctx =
+      (e as HTMLCanvasElement).getContext("2d") ??
+      (() => {
+        throw Error("Missing browser fixture");
+      })();
     return [0.4, 0.6].map((x) => [...ctx.getImageData(x * ctx.canvas.width, ctx.canvas.height / 2, 1, 1).data]);
   });
   assert.ok(colors[0][1] < 40);
   assert.deepEqual(colors[1], [0, 255, 0, 255]);
-  const box = (await canvas.boundingBox())!;
+  const box = required(await canvas.boundingBox());
   for (const [x, expected] of [
     [0.4, ""],
     [0.6, "1: Screen"],
@@ -240,7 +256,7 @@ test("a declared PNG texture cuts a pickable hole in a glTF panel", async (t) =>
 });
 
 for (const api of ["auto", "webgl2", "webgl"] as const)
-  test(`GPU (${api}) blends a textured surface in linear light across resizes`, async (t) => {
+  await test(`GPU (${api}) blends a textured surface in linear light across resizes`, async (t) => {
     const jobs = mkdtempSync(join(tmpdir(), "annotate-blend-")),
       dir = join(jobs, job.id);
     mkdirSync(dir);
@@ -280,7 +296,7 @@ for (const api of ["auto", "webgl2", "webgl"] as const)
     const canvas = page.locator("canvas[data-renderer]");
     const device = await canvas.getAttribute("data-renderer");
     assert.ok(
-      api === "auto" ? ["webgpu", "webgl2", "webgl"].includes(device!) : device === api,
+      api === "auto" ? ["webgpu", "webgl2", "webgl"].includes(required(device)) : device === api,
       device ?? "missing device",
     );
     const initial = await canvas.evaluate((c) => (c as HTMLCanvasElement).width);
@@ -293,13 +309,20 @@ for (const api of ["auto", "webgl2", "webgl"] as const)
     }, initial);
     const [r, g, b, a] = await canvas.evaluate((el) => {
       const c = el as HTMLCanvasElement;
-      return [...c.getContext("2d")!.getImageData(c.width / 2, c.height / 2, 1, 1).data];
+      return [
+        ...(
+          c.getContext("2d") ??
+          (() => {
+            throw Error("Missing browser fixture");
+          })()
+        ).getImageData(c.width / 2, c.height / 2, 1, 1).data,
+      ];
     });
     assert.ok(Math.abs(r - 187) <= 2 && g === 0 && Math.abs(b - 188) <= 2 && a === 255, [device, r, g, b, a].join(":"));
   });
 
 for (const api of ["auto", "webgl2", "webgl"] as const)
-  test(`GPU (${api}) peels crossing panes independently of submission order`, async (t) => {
+  await test(`GPU (${api}) peels crossing panes independently of submission order`, async (t) => {
     const jobs = mkdtempSync(join(tmpdir(), "annotate-oit-")),
       dir = join(jobs, job.id);
     mkdirSync(dir);
@@ -346,7 +369,14 @@ for (const api of ["auto", "webgl2", "webgl"] as const)
     const result = await canvas.evaluateAll((elements) =>
       elements.map((el) => {
         const c = el as HTMLCanvasElement;
-        return [0.4, 0.6].map((x) => [...c.getContext("2d")!.getImageData(x * c.width, c.height / 2, 1, 1).data]);
+        return [0.4, 0.6].map((x) => [
+          ...(
+            c.getContext("2d") ??
+            (() => {
+              throw Error("Missing browser fixture");
+            })()
+          ).getImageData(x * c.width, c.height / 2, 1, 1).data,
+        ]);
       }),
     );
     assert.deepEqual(result[0], result[1]);

@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { readFile } from "node:fs/promises";
 import { put } from "./disk.ts";
 import { ADDED, isSmall } from "./layout.ts";
@@ -11,7 +12,7 @@ export interface Synced {
   conflicts: string[];
 }
 export type Known = Record<string, { local: string; remote: string }>;
-const ours = (n: string) => safePath(n) && n.includes("/") && JOB_ID.test(n.split("/")[0]!);
+const ours = (n: string) => safePath(n) && n.includes("/") && JOB_ID.test(n.split("/")[0]);
 /** The files of all jobs, with their versions. */
 async function listed(s: Storage) {
   const all = new Map<string, string>();
@@ -36,9 +37,9 @@ export async function sync(
   later?: (folders: Iterable<Folder>) => Promise<void>,
   came: Known = {},
 ): Promise<Synced> {
-  const known: Known = JSON.parse(await readFile(memory, "utf8").catch(() => "{}"));
+  const known = JSON.parse(await readFile(memory, "utf8").catch(() => "{}")) as Known;
   for (const name of Object.keys(came)) {
-    known[name] = came[name]!;
+    known[name] = came[name];
     delete came[name];
   }
   const there = await listed(far),
@@ -48,7 +49,7 @@ export async function sync(
   const pull = async (name: string, data?: Uint8Array) => {
     data ??= await far.read(name);
     await near.write(name, data);
-    known[name] = { local: hash(data), remote: there.get(name)! };
+    known[name] = { local: hash(data), remote: required(there.get(name)) };
     out.pulled.push(name);
   };
   const push = async (name: string) => {
@@ -61,7 +62,7 @@ export async function sync(
     if (!there.has(name)) return push(name);
     if (ADDED.test(name)) return;
     const local = await hashOf(near, name),
-      version = there.get(name)!,
+      version = required(there.get(name)),
       last = known[name];
     if (last?.local === local && last.remote === version) return;
     if (last?.remote === version) return push(name);
@@ -91,6 +92,6 @@ export async function sync(
     await put(memory, JSON.stringify(known));
   }
   await later?.(folders([...there].map(([name, version]) => ({ name, version }))));
-  for (const list of Object.values(out)) list.sort();
+  for (const list of [out.pulled, out.pushed, out.conflicts]) list.sort();
   return out;
 }

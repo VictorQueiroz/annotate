@@ -1,3 +1,4 @@
+import { required } from "../src/required.ts";
 // Marks parts of a video and regions of its picture, with a mouse and with a finger, and reads what was saved.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -13,13 +14,16 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after } from "node:test";
+import { suite } from "./suite.ts";
 import { chromium } from "playwright";
 import { accept, refit, type Field, type Region, type Section, type Task } from "../src/jobs.ts";
 import { mistakes } from "../src/validate.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "annotate-video-"));
-const film = JSON.parse(readFileSync(new URL("../fixture/film/job.json", import.meta.url), "utf8"));
+const film = JSON.parse(
+  readFileSync(new URL("../fixture/film/job.json", import.meta.url), "utf8"),
+) as import("../src/jobs.ts").Job;
 for (const id of ["mouse", "finger", "early"]) {
   cpSync(new URL("../fixture/film", import.meta.url), join(folder, id), { recursive: true });
   writeFileSync(join(folder, id, "job.json"), JSON.stringify({ ...film, id }));
@@ -49,6 +53,7 @@ const link = await new Promise<string>((done, fail) => {
   });
 });
 const browser = await chromium.launch({ channel: "chromium" });
+const { test, finish } = suite();
 after(async () => {
   await browser.close();
   await new Promise((done) => (server.once("exit", done), server.kill()));
@@ -58,15 +63,15 @@ const saved = (job: string) => {
   const at = join(folder, job, "annotations");
   return readdirSync(at)
     .sort()
-    .map((f) => JSON.parse(readFileSync(join(at, f), "utf8")));
+    .map((f) => JSON.parse(readFileSync(join(at, f), "utf8")) as import("../src/jobs.ts").Saved);
 };
 /** The keys move the marker by a hundredth, and a file is a little longer than its last picture. */
 const about = (got: number[], want: number[]) =>
-  got.forEach((v, n) => assert.ok(Math.abs(v - want[n]!) < 0.03, `${got} is ${want}`));
+  got.forEach((v, n) => assert.ok(Math.abs(v - want[n]) < 0.03, `${got} is ${want}`));
 const near = (got: Region | undefined, want: number[], what: string) => {
   assert.ok(got, `${what}: there is a region`);
   [got.x, got.y, got.width, got.height].forEach((v, n) =>
-    assert.ok(Math.abs(v - want[n]!) < 0.02, `${what}: ${JSON.stringify(got)} is ${want}`),
+    assert.ok(Math.abs(v - want[n]) < 0.02, `${what}: ${JSON.stringify(got)} is ${want}`),
   );
 };
 
@@ -90,7 +95,7 @@ async function open(job: string, task: string, touch: boolean) {
   /** From one place in the picture to another, as parts of its size. */
   async function drag(from: [number, number], to: [number, number]) {
     await picture.scrollIntoViewIfNeeded();
-    const b = (await picture.boundingBox())!,
+    const b = required(await picture.boundingBox()),
       at = (n: number) => ({
         x: b.x + (from[0] + (to[0] - from[0]) * n) * b.width,
         y: b.y + (from[1] + (to[1] - from[1]) * n) * b.height,
@@ -108,7 +113,7 @@ async function open(job: string, task: string, touch: boolean) {
     await send("touchEnd");
   }
   const tap = async (x: number, y: number) => {
-    const { width, height } = (await picture.boundingBox())!,
+    const { width, height } = required(await picture.boundingBox()),
       position = { x: x * width, y: y * height };
     await (touch ? picture.tap({ position }) : picture.click({ position }));
   };
@@ -134,7 +139,7 @@ for (const hand of ["mouse", "finger"])
   test(`parts and regions of a video, by ${hand}`, { timeout: 60_000 }, async () => {
     const { page, video, picture, drag, tap, button, go, close } = await open(hand, "f1", hand === "finger");
     const box = page.getByRole("button", { name: /^Region of/ });
-    const { width, height } = (await picture.boundingBox())!;
+    const { width, height } = required(await picture.boundingBox());
     assert.ok(Math.abs(width / height - 16 / 9) < 0.02, "the picture has the shape of the video");
     assert.ok(
       await page.getByRole("button", { name: /^Look of the waveform/ }).isVisible(),
@@ -201,11 +206,11 @@ for (const hand of ["mouse", "finger"])
     await button("Save and continue").click();
     await page.getByText("Nothing to annotate now.").waitFor();
     await page.waitForFunction(() => !document.querySelector("header")?.textContent?.includes("Saving"));
-    const [red, blue] = saved(hand).at(-1).values.shapes as Section[];
-    about([red!.from, red!.to], [1.2, 3]);
-    about([blue!.from, blue!.to], [2.4, 4.8]);
-    assert.deepEqual([red!.values.colour, blue!.values.colour, blue!.region], ["red", "blue", undefined]);
-    near(red!.region, [0.3, 0.4, 0.4, 0.5], "moved, then larger");
+    const [red, blue] = required(saved(hand).at(-1)).values.shapes as Section[];
+    about([red.from, red.to], [1.2, 3]);
+    about([blue.from, blue.to], [2.4, 4.8]);
+    assert.deepEqual([red.values.colour, blue.values.colour, blue.region], ["red", "blue", undefined]);
+    near(red.region, [0.3, 0.4, 0.4, 0.5], "moved, then larger");
     await close();
   });
 
@@ -234,7 +239,7 @@ test("a region with the keyboard, added to a part and taken away", { timeout: 60
 test("a silent video has a timeline, and no regions unless the job asks for them", { timeout: 60_000 }, async () => {
   const { page, picture, drag, button, go, close } = await open("silent", "one", true);
   await page.getByText("It has no sound that can be shown here").waitFor();
-  const { width, height } = (await picture.boundingBox())!;
+  const { width, height } = required(await picture.boundingBox());
   assert.ok(Math.abs(width / height - 9 / 16) < 0.02 && height < 844 * 0.61, "all of a tall picture is on the screen");
   await drag([0.2, 0.2], [0.8, 0.5]);
   assert.equal(await page.getByRole("button", { name: /^Region of/ }).count(), 0);
@@ -246,7 +251,7 @@ test("a silent video has a timeline, and no regions unless the job asks for them
   await button("Save and continue").tap();
   await page.getByText("Nothing to annotate now.").waitFor();
   await page.waitForFunction(() => !document.querySelector("header")?.textContent?.includes("Saving"));
-  const [{ from, to, ...rest }] = saved("silent")[0].values.parts;
+  const [{ from, to, ...rest }] = saved("silent")[0].values.parts as Section[];
   about([from, to], [1, 2]);
   assert.deepEqual(rest, { values: {}, written: {} });
   await close();
@@ -277,22 +282,53 @@ test("a video plays before the rest of it has come", { timeout: 60_000 }, async 
     look = () => video.evaluate((v: HTMLVideoElement) => ({ at: v.currentTime, src: v.src, ready: v.readyState }));
   await page.getByText("Getting the waveform").waitFor();
   await button("Play").click();
-  await page.waitForFunction(() => document.querySelector("video")!.currentTime > 0.5);
+  await page.waitForFunction(
+    () =>
+      (
+        document.querySelector("video") ??
+        (() => {
+          throw Error("Missing browser fixture");
+        })()
+      ).currentTime > 0.5,
+  );
   await button("Pause").click();
   // A part and its place on the screen are not lost when the waveform comes.
   await button("Mark from here").click();
   await canvas.press("Shift+ArrowRight");
   await button(/^Mark from 0:0.* to here/).click();
   await button("Zoom in").click();
-  await page.waitForFunction(() => !document.querySelector("canvas")!.dataset.moving);
+  await page.waitForFunction(
+    () =>
+      !(
+        document.querySelector("canvas") ??
+        (() => {
+          throw Error("Missing browser fixture");
+        })()
+      ).dataset.moving,
+  );
   const view = await canvas.getAttribute("data-view"),
     before = await look();
   assert.match(before.src, /\/api\/v2\//);
   open();
   await page.getByText("Getting the waveform").waitFor({ state: "detached" });
-  await page.waitForFunction(() => document.querySelector("video")!.src.startsWith("blob:"));
+  await page.waitForFunction(() =>
+    (
+      document.querySelector("video") ??
+      (() => {
+        throw Error("Missing browser fixture");
+      })()
+    ).src.startsWith("blob:"),
+  );
   await page.waitForFunction(() => !document.querySelector("video ~ canvas"));
-  await page.waitForFunction(() => document.querySelector("canvas")!.dataset.heard);
+  await page.waitForFunction(
+    () =>
+      (
+        document.querySelector("canvas") ??
+        (() => {
+          throw Error("Missing browser fixture");
+        })()
+      ).dataset.heard,
+  );
   const after = await look();
   assert.ok(asked > 1, "it asked again");
   assert.ok(Math.abs(after.at - before.at) < 0.01 && after.ready >= 2, "the same picture");
@@ -311,7 +347,7 @@ test("a very large video plays from the server and is not downloaded", { timeout
   mkdirSync(join(at, "media"), { recursive: true });
   cpSync(new URL("../fixture/film/media/shapes.webm", import.meta.url), join(at, "media/a.webm"));
   truncateSync(join(at, "media/a.webm"), 61 << 20);
-  const { sha256: _, ...media } = film.tasks[0].media[0];
+  const { sha256: _, ...media } = required(required(film.tasks)[0].media)[0];
   writeFileSync(
     join(at, "job.json"),
     JSON.stringify({ ...film, id: "large", tasks: [{ id: "one", media: [{ ...media, file: "media/a.webm" }] }] }),
@@ -321,7 +357,15 @@ test("a very large video plays from the server and is not downloaded", { timeout
   assert.match(await video.evaluate((v: HTMLVideoElement) => v.src), /\/api\/v2\/jobs\/large\//);
   await drag([0.2, 0.2], [0.8, 0.5]);
   await button("Play").tap();
-  await page.waitForFunction(() => document.querySelector("video")!.currentTime > 0.5);
+  await page.waitForFunction(
+    () =>
+      (
+        document.querySelector("video") ??
+        (() => {
+          throw Error("Missing browser fixture");
+        })()
+      ).currentTime > 0.5,
+  );
   await button("Pause").tap();
   await button(/^Mark from 0:00.00/).tap();
   await page.getByRole("button", { name: "Region of section 1" }).waitFor();
@@ -355,18 +399,18 @@ test("the format: what a job may ask for, and what an annotation may say", () =>
   });
   assert.deepEqual(mistakes(job({}, "video")), []);
   assert.deepEqual(mistakes(job({ regions: true }, "audio", "video")), []);
-  assert.match(mistakes(job({ regions: true }, "audio"))[0]!, /has no video/);
-  assert.match(mistakes(job({}, "image"))[0]!, /has no recording or video/);
-  assert.match(mistakes(job({ type: "text", regions: true }, "video"))[0]!, /only sections can have/);
+  assert.match(mistakes(job({ regions: true }, "audio"))[0], /has no video/);
+  assert.match(mistakes(job({}, "image"))[0], /has no recording or video/);
+  assert.match(mistakes(job({ type: "text", regions: true }, "video"))[0], /only sections can have/);
 
   const fields = (regions?: boolean): Field[] => [{ key: "p", ask: "?", type: "sections", regions }],
     task: Task = { id: "t" };
   const say = (region: unknown, regions = true) =>
     accept({ fields: fields(regions) }, task, { values: { p: [{ from: 0, to: 1, region }] } }).values.p as Section[];
   const whole = { x: 0, y: 0, width: 1, height: 1 };
-  assert.deepEqual(say(whole)[0]!.region, whole);
-  assert.ok(!("region" in say(undefined)[0]!), "it is optional");
-  assert.ok(!("region" in say(whole, false)[0]!), "nobody asked for it");
+  assert.deepEqual(say(whole)[0].region, whole);
+  assert.ok(!("region" in say(undefined)[0]), "it is optional");
+  assert.ok(!("region" in say(whole, false)[0]), "nobody asked for it");
   for (const bad of [
     { ...whole, x: 0.5 },
     { ...whole, width: 0 },
@@ -377,6 +421,8 @@ test("the format: what a job may ask for, and what an annotation may say", () =>
   ])
     assert.throws(() => say(bad), /region/, JSON.stringify(bad));
   const said = { values: { p: say(whole) }, written: {} };
-  assert.deepEqual((refit(fields(true), task, said).values.p as Section[])[0]!.region, whole);
-  assert.ok(!("region" in (refit(fields(), task, said).values.p as Section[])[0]!));
+  assert.deepEqual((refit(fields(true), task, said).values.p as Section[])[0].region, whole);
+  assert.ok(!("region" in (refit(fields(), task, said).values.p as Section[])[0]));
 });
+
+await finish();

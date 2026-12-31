@@ -1,10 +1,20 @@
+declare global {
+  interface Window {
+    asked: number;
+    unknown?: number;
+    seen: number[];
+    sound: AudioContext;
+  }
+}
+import { required } from "../src/required.ts";
 // The notes in a recording, in a browser: they are found where the person looks, and nowhere else.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after } from "node:test";
+import { suite } from "./suite.ts";
 import { chromium } from "playwright";
 
 const folder = mkdtempSync(join(tmpdir(), "annotate-notes-")),
@@ -32,7 +42,7 @@ function wav(name: string, seconds: number, at: (s: number, i: number) => number
 mkdirSync(jobs);
 const TUNE = [57, 60, 64, 69]; // A3 C4 E4 A4, a second each
 wav("tune.wav", 600, (s) => {
-  const f = 440 * 2 ** ((TUNE[Math.floor(s) % 4]! - 69) / 12),
+  const f = 440 * 2 ** ((TUNE[Math.floor(s) % 4] - 69) / 12),
     t = s % 1;
   return Math.exp(-2 * t) * [1, 2, 3, 4].reduce((sum, h) => sum + (0.4 / h) * Math.sin(2 * Math.PI * f * h * t), 0);
 });
@@ -60,6 +70,7 @@ const link = await new Promise<string>((done, fail) => {
   });
 });
 const browser = await chromium.launch({ channel: "chromium" });
+const { test, finish } = suite();
 after(async () => {
   await browser.close();
   await new Promise((done) => (server.once("exit", done), server.kill()));
@@ -71,12 +82,15 @@ async function open(task: string, workers = true, before?: () => void) {
     errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.stack ?? e.message));
   await page.addInitScript((workers) => {
-    if (!workers) return void Object.assign(window, { Worker: undefined });
+    if (!workers) {
+      Object.assign(window, { Worker: undefined });
+      return;
+    }
     // How many parts the page asks notes for.
     const post = Worker.prototype.postMessage as (...a: unknown[]) => void;
     Object.assign(window, { asked: 0 });
     Worker.prototype.postMessage = function (this: Worker, ...a: unknown[]) {
-      if ((a[0] as { job?: string }).job === "notes") (window as any).asked++;
+      if ((a[0] as { job?: string }).job === "notes") window.asked++;
       post.apply(this, a);
     };
   }, workers);
@@ -88,7 +102,7 @@ async function open(task: string, workers = true, before?: () => void) {
     button = (name: string | RegExp) => page.getByRole("button", { name }),
     data = (name: string) => canvas.getAttribute(`data-${name}`),
     done = () => page.locator("canvas[data-moving=''][data-heard=yes]").waitFor(),
-    asked = () => page.evaluate(() => (window as any).asked as number),
+    asked = () => page.evaluate(() => window.asked as number),
     zoom = async (times: number) => {
       await canvas.focus();
       for (let i = 0; i < times; i++) await page.keyboard.press("+");
@@ -104,12 +118,14 @@ test("notes are found only where the person looks", { timeout: 60_000 }, async (
 
   await zoom(6); // 9 seconds
   await done();
-  const [from] = (await data("view"))!.split(" ").map(Number),
-    names = (await data("notes"))!.split(" "),
+  const [from] = required(await data("view"))
+      .split(" ")
+      .map(Number),
+    names = required(await data("notes")).split(" "),
     want = ["A3", "C4", "E4", "A4"];
   assert.ok(names.length >= 8 && names.length <= 11, names.join(" "));
-  const first = want.indexOf(names[0]!);
-  assert.equal(first, Math.floor(from!) % 4);
+  const first = want.indexOf(names[0]);
+  assert.equal(first, Math.floor(from) % 4);
   names.forEach((n, i) => assert.equal(n, want[(first + i) % 4]));
   await page.waitForTimeout(300);
   const near = await asked();
@@ -124,11 +140,20 @@ test("notes are found only where the person looks", { timeout: 60_000 }, async (
   await page.locator("canvas[data-moving='']").waitFor();
   assert.equal(await asked(), near, "nothing while they are not shown");
   const left = await page.evaluate(async () => {
-    const c = document.querySelector("canvas")!,
-      began = (window as any).asked;
-    document.querySelector<HTMLElement>("[aria-label='Show notes']")!.click();
-    while ((window as any).asked < began + 3) await new Promise((next) => setTimeout(next, 1));
-    const some = (window as any).asked - began;
+    const c =
+        document.querySelector("canvas") ??
+        (() => {
+          throw Error("Missing browser fixture");
+        })(),
+      began = window.asked;
+    (
+      document.querySelector<HTMLElement>("[aria-label='Show notes']") ??
+      (() => {
+        throw Error("Missing browser fixture");
+      })()
+    ).click();
+    while (window.asked < began + 3) await new Promise((next) => setTimeout(next, 1));
+    const some = window.asked - began;
     for (let i = 0; i < 9; i++)
       c.dispatchEvent(new WheelEvent("wheel", { deltaY: -40, ctrlKey: true, cancelable: true }));
     c.dispatchEvent(new WheelEvent("wheel", { deltaX: 60_000, cancelable: true }));
@@ -158,7 +183,7 @@ test("a browser without workers shows the same", { timeout: 60_000 }, async () =
   const { page, data, done, zoom, errors } = await open("tune", false);
   await zoom(6);
   await done();
-  assert.match((await data("notes"))!, /A3 C4 E4 A4/);
+  assert.match(required(await data("notes")), /A3 C4 E4 A4/);
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -178,7 +203,7 @@ test("Play works from the first moment on", { timeout: 60_000 }, async () => {
       .getByText(/^0:0\d\.\d\d$/)
       .first()
       .innerText();
-    assert.ok(+at.split(":")[1]! > 0.5, at);
+    assert.ok(+at.split(":")[1] > 0.5, at);
   } finally {
     await fresh.close();
   }
@@ -189,25 +214,34 @@ test("after a jump the marker waits for the sound, and never goes back", { timeo
   for (const late of [false, true]) {
     const { page, canvas, button, errors } = await open("tune", true, () => {
       Object.defineProperty(AudioContext.prototype, "outputLatency", {
-        get: () => (performance.now() < ((window as any).unknown ?? 0) ? 0 : 0.27),
+        get: () => (performance.now() < (window.unknown ?? 0) ? 0 : 0.27),
       });
     });
     await button(/^Play$/).click();
     await button(/^Pause$/).waitFor();
     await page.waitForTimeout(900);
-    const box = (await canvas.boundingBox())!;
+    const box = required(await canvas.boundingBox());
     for (const part of [0.6, 0.3]) {
       await page.evaluate((late) => {
-        const w = window as any,
-          time = [...document.querySelectorAll("span")].find((e) => /^\d+:\d\d\.\d\d$/.test(e.textContent!))!;
+        const w = window,
+          time =
+            [...document.querySelectorAll("span")].find((e) => /^\d+:\d\d\.\d\d$/.test(e.textContent)) ??
+            (() => {
+              throw Error("Missing browser fixture");
+            })();
         w.seen = [];
-        document.querySelector("canvas")!.addEventListener(
+        (
+          document.querySelector("canvas") ??
+          (() => {
+            throw Error("Missing browser fixture");
+          })()
+        ).addEventListener(
           "pointerup",
           () => {
             if (late) w.unknown = performance.now() + 150;
             const look = () => {
-              const [m, s] = time.textContent!.split(":");
-              w.seen.push(+m! * 60 + +s!);
+              const [m, s] = time.textContent.split(":");
+              w.seen.push(+m * 60 + +s);
               if (w.seen.length < 70) requestAnimationFrame(look);
             };
             requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(look)));
@@ -216,12 +250,12 @@ test("after a jump the marker waits for the sound, and never goes back", { timeo
         );
       }, late);
       await page.mouse.click(box.x + part * box.width, box.y + 80);
-      await page.waitForFunction(() => (window as any).seen.length >= 70);
-      const seen = (await page.evaluate(() => (window as any).seen)) as number[],
-        back = seen.filter((s, i) => i && s < seen[i - 1]! - 0.001).length;
-      assert.ok(Math.abs(seen[0]! - part * 600) < 3, `it is there at once: ${seen[0]}`);
+      await page.waitForFunction(() => window.seen.length >= 70);
+      const seen = (await page.evaluate(() => window.seen)) as number[],
+        back = seen.filter((s, i) => i && s < seen[i - 1] - 0.001).length;
+      assert.ok(Math.abs(seen[0] - part * 600) < 3, `it is there at once: ${seen[0]}`);
       assert.equal(back, 0, `it went back ${back} times, ${late ? "late" : "steady"}: ${seen.join(" ")}`);
-      assert.ok(seen.at(-1)! > seen[0]! + 0.4, "and then it goes on");
+      assert.ok(required(seen.at(-1)) > seen[0] + 0.4, "and then it goes on");
     }
     assert.deepEqual(errors, []);
     await page.close();
@@ -234,21 +268,21 @@ test(
   async () => {
     const { page, button, errors } = await open("tune", true, () => {
       const Real = AudioContext;
-      (window as any).AudioContext = class extends Real {
+      window.AudioContext = class extends Real {
         constructor() {
           super();
-          (window as any).sound = this;
+          window.sound = this;
         }
       };
     });
-    const suspend = () => page.evaluate(() => (window as any).sound.suspend()),
+    const suspend = () => page.evaluate(() => window.sound.suspend()),
       marker = async () =>
         +(
           await page
             .getByText(/^0:0\d\.\d\d$/)
             .first()
             .innerText()
-        ).split(":")[1]!;
+        ).split(":")[1];
     await button(/^Play$/).click();
     await button(/^Pause$/).waitFor();
     await page.waitForTimeout(600);
@@ -275,16 +309,25 @@ test(
 test("the looks change the picture, and are remembered", { timeout: 60_000 }, async () => {
   const { page, button, zoom, errors } = await open("tune");
   await zoom(5);
-  const seen = new Set<string>();
+  const seen = new Map<string, Buffer>();
   for (const name of ["smooth", "bars", "exact", "smooth"]) {
     await button(/^Look of the waveform/).click();
     await button(`Look of the waveform: ${name}`).waitFor();
-    await page.locator("canvas[data-moving=''][data-heard=yes]").waitFor();
-    seen.add((await page.locator("canvas").screenshot()).toString("base64"));
+    const canvas = page.locator(`canvas[data-moving=''][data-heard=yes][data-look="${name}"]`);
+    const picture = await canvas.screenshot();
+    const previous = seen.get(name);
+    if (previous) assert.ok(picture.equals(previous), "returning to the same look restores the picture");
+    seen.set(name, picture);
   }
-  assert.equal(seen.size, 3, "three looks, and the first one again is the same");
+  assert.equal(
+    new Set([...seen.values()].map((picture) => picture.toString("base64"))).size,
+    3,
+    "three distinct looks",
+  );
   await page.reload();
   await button("Look of the waveform: smooth").waitFor();
   assert.deepEqual(errors, []);
   await page.close();
 });
+
+await finish();

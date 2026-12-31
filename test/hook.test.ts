@@ -1,14 +1,17 @@
+import { required } from "../src/required.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { after, test } from "node:test";
+import { after } from "node:test";
+import { suite } from "./suite.ts";
 import { setTimeout as pause } from "node:timers/promises";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "annotate-hook-"))),
   home = join(root, "home"),
   cli = join(import.meta.dirname, "../dist/cli.js");
+const { test, finish } = suite();
 after(() => rmSync(root, { recursive: true }));
 /** A project whose name a shell would trip over. */
 function project(name: string) {
@@ -23,10 +26,13 @@ function project(name: string) {
       env: { ...process.env, ANNOTATE_HOME: home },
       encoding: "utf8",
     });
-  const settings = () => JSON.parse(readFileSync(file, "utf8"));
+  const settings = () =>
+    JSON.parse(readFileSync(file, "utf8")) as {
+      hooks: { SessionEnd: { hooks: { command: string; args: string[] }[] }[] };
+    };
   /** Does what Claude Code does when a session ends. */
   const end = (id: string, steps: number) => {
-    const { command, args } = settings().hooks.SessionEnd.at(-1).hooks[0],
+    const { command, args } = required(settings().hooks.SessionEnd.at(-1)).hooks[0],
       transcript = join(root, `${id}.jsonl`),
       line = (type: string, n: number, content: string) =>
         JSON.stringify({ type, uuid: `${id}-${n}`, sessionId: id, message: { role: type, content } });
@@ -42,7 +48,7 @@ function project(name: string) {
       encoding: "utf8",
     });
   };
-  const status = () => JSON.parse(run("--json").stdout);
+  const status = () => JSON.parse(run("--json").stdout) as import("../src/hook.ts").HookStatus;
   const imports = async (count: number) => {
     for (let n = 0; n < 100; n++) {
       const { latest } = status();
@@ -72,7 +78,9 @@ test("sessions are imported when they end, also two at once, and stay out of Git
       [true, "3 of 5 steps"],
     ],
   );
-  const job = JSON.parse(readFileSync(join(p.cwd, "annotations/sessions/job.json"), "utf8"));
+  const job = JSON.parse(readFileSync(join(p.cwd, "annotations/sessions/job.json"), "utf8")) as {
+    categories: { id: string }[];
+  };
   assert.deepEqual(job.categories.map((c: { id: string }) => c.id).sort(), ["one", "two"]);
   p.git("add", "-A");
   assert.equal(p.git("diff", "--cached", "--name-only").stdout, "");
@@ -127,3 +135,5 @@ test("nothing gets into a remote unless somebody says so", async () => {
   p.end("late", 2);
   assert.equal((await p.imports(2))[0].ok, true);
 });
+
+await finish();

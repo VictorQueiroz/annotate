@@ -1,3 +1,4 @@
+import { required } from "../src/required.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { accept, type Task, type Job } from "../src/jobs.ts";
@@ -18,7 +19,7 @@ const job: Job = {
 const [a, b] = job.tasks as [Task, Task];
 const annotation = (pick: unknown, more = {}) => ({ values: { pick }, written: {}, plays: 0, seconds: 1, ...more });
 
-test("an annotation keeps only known fields", () => {
+await test("an annotation keeps only known fields", () => {
   assert.deepEqual(accept(job, a, { ...annotation("draft", { written: { pick: "x" } }), extra: 1 }), {
     values: { wrong: [], pick: "draft" },
     written: {},
@@ -26,7 +27,7 @@ test("an annotation keeps only known fields", () => {
     seconds: 1,
   });
 });
-test("incomplete and unknown annotations are refused", () => {
+await test("incomplete and unknown annotations are refused", () => {
   assert.throws(() => accept(job, a, null), /Choose an answer/);
   assert.throws(() => accept(job, a, annotation("other")), /unknown option/);
   assert.throws(() => accept(job, a, annotation(["draft"])), /wrong form/);
@@ -35,20 +36,20 @@ test("incomplete and unknown annotations are refused", () => {
   assert.equal(accept(job, a, annotation("own", { written: { pick: " Mine " } })).written.pick, "Mine");
   assert.throws(() => accept(job, a, annotation("own", { written: { pick: "x".repeat(10_001) } })), /longer/);
 });
-test("a clip must be played unless it is reported as broken", () => {
+await test("a clip must be played unless it is reported as broken", () => {
   assert.throws(() => accept(job, b, annotation("draft")), /Play the clip/);
   accept(job, b, annotation("draft", { plays: 1 }));
   accept(job, b, { ...annotation("draft"), values: { pick: "draft", wrong: ["clip"] } });
 });
-test("a text is required unless it is optional", () => {
+await test("a text is required unless it is optional", () => {
   const written: Job = { ...job, fields: [{ key: "t", ask: "?", type: "text" }], tasks: [{ id: "a" }] };
   assert.deepEqual(mistakes(written), []);
-  assert.throws(() => accept(written, written.tasks![0]!, { values: { t: " " } }), /Write your text/);
-  assert.equal(accept(written, written.tasks![0]!, { values: { t: " x " } }).values.t, "x");
-  written.fields[0]!.optional = true;
-  assert.equal(accept(written, written.tasks![0]!, {}).values.t, "");
+  assert.throws(() => accept(written, required(written.tasks)[0], { values: { t: " " } }), /Write your text/);
+  assert.equal(accept(written, required(written.tasks)[0], { values: { t: " x " } }).values.t, "x");
+  written.fields[0].optional = true;
+  assert.equal(accept(written, required(written.tasks)[0], {}).values.t, "");
 });
-test("mistakes in a job are listed together", () => {
+await test("mistakes in a job are listed together", () => {
   assert.deepEqual(mistakes(job), []);
   assert.deepEqual(mistakes(null), ["job must be an object"]);
   const found = mistakes({ ...job, id: "../x", titel: "?", tasks: [{ ...b, video: { youtube: "x", clip: [2, 1] } }] });

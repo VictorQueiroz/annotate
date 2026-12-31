@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 // Offers the backend over HTTP, to the web page, the Mac app and scripts. API.md describes it.
 import { execFileSync } from "node:child_process";
 import { randomBytes, timingSafeEqual } from "node:crypto";
@@ -105,9 +106,12 @@ export async function serve(backend: Backend, o: ServeOptions) {
     let from = 0,
       to = size;
     if (range && (range[1] || range[2])) {
-      from = range[1] ? +range[1] : Math.max(0, size - +range[2]!);
+      from = range[1] ? +range[1] : Math.max(0, size - +range[2]);
       if (range[1] && range[2]) to = Math.min(to, +range[2] + 1);
-      if (from >= to) return void response.writeHead(416, { "content-range": `bytes */${size}` }).end();
+      if (from >= to) {
+        response.writeHead(416, { "content-range": `bytes */${size}` }).end();
+        return;
+      }
     }
     response.writeHead(range ? 206 : 200, {
       "content-type": TYPES[extname(name).toLowerCase()] ?? "application/octet-stream",
@@ -120,7 +124,10 @@ export async function serve(backend: Backend, o: ServeOptions) {
     for (let at = from; request.method !== "HEAD" && at < to && !response.destroyed; at += PIECE) {
       const data = await backend.files.read(name, { from: at, to: Math.min(at + PIECE, to) });
       // It became shorter meanwhile. Ending here would look like a whole file.
-      if (data.length !== Math.min(PIECE, to - at)) return void response.destroy();
+      if (data.length !== Math.min(PIECE, to - at)) {
+        response.destroy();
+        return;
+      }
       if (!response.write(data)) await drained(response);
     }
     response.end();
@@ -129,7 +136,10 @@ export async function serve(backend: Backend, o: ServeOptions) {
   /** Sends the sound of a video. 204 means that it has none, and 415 that it cannot be taken out here. */
   async function sound(response: ServerResponse, name: string) {
     const found = await backend.sound(name);
-    if (!found) return void response.writeHead(found === null ? 204 : 415, { "cache-control": "no-store" }).end();
+    if (!found) {
+      response.writeHead(found === null ? 204 : 415, { "cache-control": "no-store" }).end();
+      return;
+    }
     response.writeHead(200, {
       "content-type": "audio/mp4",
       "content-length": found.size,
@@ -157,7 +167,7 @@ export async function serve(backend: Backend, o: ServeOptions) {
       end();
     });
     quietly();
-    void step();
+    step().catch(o.log);
   }
   async function bytes(request: IncomingMessage, most: number) {
     const parts: Buffer[] = [];
@@ -168,7 +178,7 @@ export async function serve(backend: Backend, o: ServeOptions) {
     }
     return Buffer.concat(parts);
   }
-  async function body(request: IncomingMessage) {
+  async function body(request: IncomingMessage): Promise<unknown> {
     const text = (await bytes(request, 16 << 20)).toString();
     try {
       return JSON.parse(text || "{}");
@@ -188,8 +198,8 @@ export async function serve(backend: Backend, o: ServeOptions) {
       };
     if (at === "GET overview") return backend.overview();
     if (at === "POST annotations") {
-      const saved = await backend.save(await body(request));
-      if (!backend.later) void step();
+      const saved = await backend.save((await body(request)) as Parameters<typeof backend.save>[0]);
+      if (!backend.later) step().catch(o.log);
       return saved;
     }
     if (at === "POST refresh") {
@@ -212,18 +222,20 @@ export async function serve(backend: Backend, o: ServeOptions) {
     }
     if (at === "GET jobs/job/first") return backend.first(job, audit, q.get("category") ?? undefined);
     if (at === "GET jobs/job/tasks/id")
-      return backend.detail(job, id!, { audit, ahead: number("ahead", 0, 20), download: q.has("download") });
-    if (at === "GET jobs/job/tasks/id/history") return backend.history(job, id!, backend.annotator);
+      return backend.detail(job, id, { audit, ahead: number("ahead", 0, 20), download: q.has("download") });
+    if (at === "GET jobs/job/tasks/id/history") return backend.history(job, id, backend.annotator);
     if (at === "POST jobs/job/files") return backend.attach(job, q.get("name") ?? "", await bytes(request, LARGEST));
-    if (at === "GET jobs/job/prints/id") return { parts: (await backend.prints(job, id!)) ?? null };
-    if (at === "POST jobs/job/prints/id") return backend.print(job, id!, await body(request));
+    if (at === "GET jobs/job/prints/id") return { parts: (await backend.prints(job, id)) ?? null };
+    if (at === "POST jobs/job/prints/id") return backend.print(job, id, await body(request));
     if (at === "POST jobs/job/download") {
-      const { tasks } = await body(request);
+      const { tasks } = (await body(request)) as { tasks: unknown };
       if (!Array.isArray(tasks) || tasks.length > 1000) throw new Refused("tasks must be a list of up to 1000 ids");
       return { files: await backend.download(job, tasks.map(String)) };
     }
     if (at === "POST jobs/job/label") {
-      const { model, name, limit, download } = await body(request);
+      const { model, name, limit, download } = (await body(request)) as NonNullable<
+        Parameters<typeof backend.label>[1]
+      >;
       if (backend.labelling?.running) throw new Refused("a model is labelling already");
       // It can take hours, so the reply does not wait for it. The events tell how it goes.
       backend.label(job, { model, name, limit, download }).catch((e: Error) => o.log(`not labelled: ${e.message}`));
@@ -231,13 +243,13 @@ export async function serve(backend: Backend, o: ServeOptions) {
     }
     if (at === "DELETE jobs/job/label") return (backend.stopLabelling(), { stopped: true });
     if (at === "POST jobs/job/audits") {
-      const { id, tasks } = await backend.audit(job, await body(request));
+      const { id, tasks } = await backend.audit(job, (await body(request)) as Parameters<typeof backend.audit>[1]);
       return { id, tasks };
     }
     if (at === "GET jobs/job/audits/id") return backend.report(job, id);
   }
 
-  const server = createServer(async (request, response) => {
+  const handle = async (request: IncomingMessage, response: ServerResponse) => {
     const reply = (status: number, value: unknown) =>
       response
         .writeHead(status, { "content-type": "application/json", "cache-control": "no-store" })
@@ -253,7 +265,7 @@ export async function serve(backend: Backend, o: ServeOptions) {
       const { host, origin } = request.headers,
         method = request.method ?? "GET";
       if (!known(host)) return stop(403, "Unknown address.");
-      const url = new URL(request.url!, "http://x");
+      const url = new URL(required(request.url), "http://x");
       if (url.pathname === "/" && same(url.searchParams.get("key"))) {
         response.writeHead(302, {
           location: "/",
@@ -277,12 +289,12 @@ export async function serve(backend: Backend, o: ServeOptions) {
           (rest.length === 6 || (rest.length === 7 && rest[6] === "sound"))
         ) {
           const material = url.searchParams.get("material") ?? undefined,
-            name = await backend.media(rest[1]!, rest[3]!, Number(rest[5]), material);
+            name = await backend.media(rest[1], rest[3], Number(rest[5]), material);
           if (name && rest[6]) return await sound(response, name);
           return name ? await file(request, response, name) : stop(404, "There is no such file.");
         }
         if (rest[0] === "jobs" && rest[2] === "files" && rest.length === 4 && method === "GET") {
-          const name = await backend.attached(rest[1]!, `files/${rest[3]}`);
+          const name = await backend.attached(rest[1], `files/${rest[3]}`);
           return name ? await file(request, response, name) : stop(404, "There is no such file.");
         }
         const value = await api(method, rest, url.searchParams, request);
@@ -299,7 +311,10 @@ export async function serve(backend: Backend, o: ServeOptions) {
         })
         .end(built);
     } catch (e) {
-      if (response.headersSent) return void response.destroy();
+      if (response.headersSent) {
+        response.destroy();
+        return;
+      }
       const { code, message } = e as NodeJS.ErrnoException;
       if (e instanceof Refused) return stop(409, message);
       if (e instanceof URIError) return stop(400, "This address cannot be read.");
@@ -307,13 +322,19 @@ export async function serve(backend: Backend, o: ServeOptions) {
       o.log(message);
       stop(500, message);
     }
+  };
+  const server = createServer((request, response) => {
+    handle(request, response).catch((error: Error) => {
+      o.log(error.message);
+      response.destroy(error);
+    });
   });
   server.requestTimeout = 0;
 
   let clients = 0,
     told = "";
-  const quietly = () =>
-    void backend
+  const quietly = () => {
+    backend
       .refresh(false)
       .then(() => {
         const problems = [...backend.store.problems()].flatMap(([f, all]) => all.map((p) => `${f}: ${p}`)).join("\n");
@@ -321,6 +342,7 @@ export async function serve(backend: Backend, o: ServeOptions) {
         told = problems;
       })
       .catch((e: Error) => o.log(`could not read the folder: ${e.message}`));
+  };
 
   let syncing: Promise<void> | undefined,
     again = false;
@@ -351,7 +373,7 @@ export async function serve(backend: Backend, o: ServeOptions) {
   });
   port = (server.address() as AddressInfo).port;
   // A folder with a million files takes a while to look through, so it rests ten times as long as it worked.
-  void (async () => {
+  (async () => {
     for (let rest = 3000; ;) {
       await new Promise((done) => setTimeout(done, rest));
       if (!clients) continue;
@@ -359,8 +381,13 @@ export async function serve(backend: Backend, o: ServeOptions) {
       await backend.refresh(false).catch((e: Error) => o.log(`could not read the folder: ${e.message}`));
       rest = Math.max(3000, 10 * (Date.now() - start));
     }
-  })();
+  })().catch(o.log);
   // Only listing a very large remote costs a lot, and new annotations are sent at once then.
-  setInterval(step, backend.later ? 600_000 : 60_000);
+  setInterval(
+    () => {
+      step().catch(o.log);
+    },
+    backend.later ? 600_000 : 60_000,
+  );
   return { url: `http://${name}:${port}/?key=${key}`, key, port, jobs: backend.store.jobs().length };
 }

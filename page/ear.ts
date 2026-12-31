@@ -39,7 +39,7 @@ export class Ear {
   /** Says what is on the screen now. */
   look(at: Looking) {
     this.#at = at;
-    void this.#work();
+    this.#work().catch(console.error);
   }
   close() {
     this.#over = true;

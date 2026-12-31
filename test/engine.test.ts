@@ -7,16 +7,16 @@ import { sources } from "../native/sources.ts";
 
 const module = new WebAssembly.Module(readFileSync(new URL("../page/engine.wasm", import.meta.url)));
 
-test("page/engine.wasm is built from the sources that are here", () => {
+await test("page/engine.wasm is built from the sources that are here", () => {
   const [mark] = WebAssembly.Module.customSections(module, "sources");
   assert.equal(new TextDecoder().decode(mark), sources(), "run `npm run native`");
 });
-test("the engine asks for nothing but the page", () => {
+await test("the engine asks for nothing but the page", () => {
   assert.deepEqual([...new Set(WebAssembly.Module.imports(module).map((i) => i.module))], ["env"]);
 });
-test("the engine hashes", () => {
+await test("the engine hashes", () => {
   const env = Object.fromEntries(WebAssembly.Module.imports(module).map((i) => [i.name, () => 0])),
-    e = new WebAssembly.Instance(module, { env }).exports as any;
+    e = new WebAssembly.Instance(module, { env }).exports as WebAssembly.Exports & import("../page/instance.ts").Engine;
   e._initialize();
   const data = Buffer.from("abc".repeat(40_000));
   e.shaStart();
@@ -31,14 +31,14 @@ test("the engine hashes", () => {
 });
 
 const model = new WebAssembly.Module(readFileSync(new URL("../page/model.wasm", import.meta.url)));
-test("the 3D engine matches its sources and has no host imports", () => {
+await test("the 3D engine matches its sources and has no host imports", () => {
   const [mark] = WebAssembly.Module.customSections(model, "sources");
   assert.equal(new TextDecoder().decode(mark), sources(), "run npm run native");
   assert.deepEqual(WebAssembly.Module.imports(model), []);
 });
 
 function scene(data: string, fbx: boolean) {
-  const e = new WebAssembly.Instance(model).exports as Record<string, Function> & { memory: WebAssembly.Memory };
+  const e = new WebAssembly.Instance(model).exports as WebAssembly.Exports & import("../page/geometry.ts").Reactor;
   e._initialize();
   const bytes = Buffer.from(data),
     at = e.input(bytes.length);
@@ -46,7 +46,7 @@ function scene(data: string, fbx: boolean) {
   assert.equal(e.parse(fbx), fbx ? 0 : 1);
   return e;
 }
-test("an ASCII FBX polygon can be picked", () => {
+await test("an ASCII FBX polygon can be picked", () => {
   const e = scene(
     `
 ; FBX 7.4.0 project file
@@ -80,7 +80,7 @@ Connections: {
   assert.equal(e.pick(0.9, 0.9), -1);
 });
 
-test("glTF instances are picked independently", () => {
+await test("glTF instances are picked independently", () => {
   const bytes = new Float32Array([-1, -1, 0, 1, -1, 0, 0, 1, 0, -2, 0, 0, 2, 0, 0]);
   const e = scene(
     JSON.stringify({
@@ -141,7 +141,7 @@ function checkTriangle(e: ReturnType<typeof scene>) {
   assert.equal(e.pick(0, 0), 0);
   assert.equal(e.pick(0.5, 0.5), -1);
 }
-test("sparse positions materialize over zero and reject out-of-range or unordered patches", () => {
+await test("sparse positions materialize over zero and reject out-of-range or unordered patches", () => {
   const make = (ids: number[]) =>
     modelWith(Buffer.concat([Buffer.from([...ids, 0]), Buffer.from(triangle.buffer)]), {
       bufferViews: [
@@ -159,7 +159,7 @@ test("sparse positions materialize over zero and reject out-of-range or unordere
   assert.equal(make([0, 1, 3]).finish(), 0);
   assert.equal(make([0, 2, 1]).finish(), 0);
 });
-test("Draco mesh and Meshopt vertex streams decode without fallback geometry", () => {
+await test("Draco mesh and Meshopt vertex streams decode without fallback geometry", () => {
   // The same triangle above, encoded once with draco_encoder 1.5.9 (OBJ f 1 2 3)
   // and meshopt_encodeVertexBuffer 1.3 (count 3, stride 12).
   const draco = Buffer.from(
@@ -204,7 +204,7 @@ test("Draco mesh and Meshopt vertex streams decode without fallback geometry", (
     assert.equal(packed(4).finish(), 0);
   }
 });
-test("alpha coverage controls GPU pass order and picking", () => {
+await test("alpha coverage controls GPU pass order and picking", () => {
   for (const mode of ["BLEND", "MASK", "OPAQUE"]) {
     const e = modelWith(new Uint8Array(triangle.buffer), {
       scenes: [{ nodes: [0, 1] }],
@@ -235,7 +235,7 @@ test("alpha coverage controls GPU pass order and picking", () => {
     }
   }
 });
-test("metallic and roughness factors reach GPU material blocks", () => {
+await test("metallic and roughness factors reach GPU material blocks", () => {
   function sample(metallicFactor: number, roughnessFactor: number) {
     const e = modelWith(new Uint8Array(triangle.buffer), {
       meshes: [{ primitives: [{ ...primitive, material: 0 }] }],
@@ -250,9 +250,10 @@ test("metallic and roughness factors reach GPU material blocks", () => {
   assert.notDeepEqual(sample(1, 0.1), sample(1, 0.8));
 });
 
-test("dragging any film corner fixes the opposite point", () => {
+await test("dragging any film corner fixes the opposite point", () => {
   const env = Object.fromEntries(WebAssembly.Module.imports(module).map((i) => [i.name, () => 0]));
-  const e = new WebAssembly.Instance(module, { env }).exports as unknown as import("../page/instance.ts").Engine;
+  const e = new WebAssembly.Instance(module, { env }).exports as WebAssembly.Exports &
+    import("../page/instance.ts").Engine;
   e._initialize();
   for (const [mode, dx, dy] of [
     [3, -1, -1],

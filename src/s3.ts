@@ -23,9 +23,9 @@ export function s3(url: URL): Storage {
   });
   const at = (name: string) => `${bucket}/${(root + name).split("/").map(encodeURIComponent).join("/")}`;
   const plain = (xml: string) =>
-    xml.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(\w+));/gi, (_, hex, dec, word) =>
+    xml.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(\w+));/gi, (_: string, hex: string, dec: string, word: string) =>
       word
-        ? ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" } as Record<string, string>)[word]!
+        ? ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" } as Record<string, string>)[word]
         : String.fromCodePoint(hex ? parseInt(hex, 16) : +dec),
     );
   const tag = (xml: string, name: string) => plain(xml.match(new RegExp(`<${name}>([^<]*)</${name}>`))?.[1] ?? "");
@@ -38,7 +38,7 @@ export function s3(url: URL): Storage {
         if (more) query.set("continuation-token", more);
         const xml = await (await request("S3 list", () => aws.sign(`${bucket}?${query}`))).text();
         for (const [, file] of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g))
-          found.push({ name: tag(file!, "Key").slice(root.length), version: tag(file!, "ETag") });
+          found.push({ name: tag(file, "Key").slice(root.length), version: tag(file, "ETag") });
         more = tag(xml, "IsTruncated") === "true" ? tag(xml, "NextContinuationToken") : "";
       } while (more);
       yield* folders(found);

@@ -8,6 +8,7 @@ export default [
   {
     files: ["**/*.{ts,tsx,js,mjs}"],
     plugins: { react, "react-hooks": hooks },
+    settings: { react: { version: "detect" } },
     rules: {
       "react/jsx-key": "error",
       "react/no-children-prop": "error",

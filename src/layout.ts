@@ -56,7 +56,7 @@ export function kindOf(data: Uint8Array): { ending: string; type: "image" | "aud
   const found = KINDS.find(([, , at, bytes]) => start.startsWith(bytes, at));
   if (found) return { ending: found[0], type: found[1] };
   // The first frame of an MP3 or AAC file without a head: eleven bits that are all set, and a layer that exists.
-  if (data[0] === 0xff && (data[1]! & 0xe0) === 0xe0) return { ending: data[1]! & 0x06 ? "mp3" : "aac", type: "audio" };
+  if (data[0] === 0xff && (data[1] & 0xe0) === 0xe0) return { ending: data[1] & 0x06 ? "mp3" : "aac", type: "audio" };
 }
 
 /** The id of a task that has a file of its own. Before version 0.3 the folder was called "items". */

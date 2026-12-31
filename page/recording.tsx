@@ -1,3 +1,5 @@
+import { useEffectEvent } from "react";
+import { required } from "../src/required.ts";
 import {
   ArrowLeft,
   ArrowRight,
@@ -82,10 +84,10 @@ function colorsAt(at: HTMLElement): Record<Color, string> {
   at.append(probe);
   const out = Object.entries(COLORS).map(([name, color]) => {
     probe.style.color = color;
-    return [name, getComputedStyle(probe).color];
+    return [name, getComputedStyle(probe).color] as const;
   });
   probe.remove();
-  return Object.fromEntries(out);
+  return Object.fromEntries(out) as Record<Color, string>;
 }
 
 /**
@@ -144,6 +146,8 @@ export function Recording(props: {
     keepTaste(all);
   }
 
+  const onPlayer = useEffectEvent((mine: Player) => props.onPlayer?.(mine));
+  const onFinish = useEffectEvent(finish);
   useEffect(() => {
     const gone = new AbortController();
     let mine: Player | undefined,
@@ -157,7 +161,9 @@ export function Recording(props: {
       if (file.sum && mine && seen) keepPlace(file.sum, { ...seen, at: mine.now() });
     };
     const soon = () => (timer ??= setTimeout(keep, mine?.playing ? 1000 : 300));
-    going.current = () => void soon();
+    going.current = () => {
+      soon();
+    };
     const hidden = () => document.hidden && keep();
     // Called when it begins to play, stops or goes to another place.
     const changed = (why: Change) => {
@@ -168,7 +174,7 @@ export function Recording(props: {
     const still = matchMedia("(prefers-reduced-motion: reduce)"),
       calm = () => wave.current?.calm(still.matches);
     const dark = matchMedia("(prefers-color-scheme: dark)"),
-      paint = () => canvas.current && wave.current?.colors(colorsAt(canvas.current.parentElement!));
+      paint = () => canvas.current && wave.current?.colors(colorsAt(required(canvas.current.parentElement)));
     /** Tries until it comes. Undefined when it never will: only a line that broke can be better the next time. */
     const bring = async <T,>(get: () => Promise<T>): Promise<T | undefined> => {
       while (!gone.signal.aborted)
@@ -193,12 +199,12 @@ export function Recording(props: {
       const alone = await bring(() => soundIn(file));
       if (alone !== undefined) await hear(alone);
       if (gone.signal.aborted) return;
-      const all = file.blob ? file : file.whole && (await bring(() => file.whole!(gone.signal)));
+      const all = file.blob ? file : file.whole && (await bring(() => required(file.whole)(gone.signal)));
       if (gone.signal.aborted) return;
-      if (all?.blob && !file.blob) void swap(v, all.url, gone.signal);
+      if (all?.blob && !file.blob) swap(v, all.url, gone.signal).catch(console.error);
       if (alone === undefined) await hear(all);
     };
-    void (async () => {
+    (async () => {
       const long = film.current ? await headOf(film.current) : 0,
         later = !!film.current,
         sound = film.current ? null : await decode(file);
@@ -221,17 +227,17 @@ export function Recording(props: {
       editor.current = await instance(await prepare());
       gone.signal.throwIfAborted();
       setPlayer(mine);
-      props.onPlayer?.(mine);
+      onPlayer(mine);
       const opened = Wave.open(
-        canvas.current!,
-        ruler.current!,
+        required(canvas.current),
+        required(ruler.current),
         sound,
         mine.seconds,
         {
-          seek: (s) => mine!.seek(s),
+          seek: (s) => required(mine).seek(s),
           select: (n) => now.current.editing?.choose(n),
           live: setLive,
-          done: (n, from, to) => finish(n, { from, to }, true),
+          done: (n, from, to) => onFinish(n, { from, to }, true),
           viewed: (from, to, lost) => {
             setLost(lost);
             if (!seen || (seen.from === from && seen.to === to)) return;
@@ -243,7 +249,7 @@ export function Recording(props: {
         },
         gone.signal,
       ).catch(() => undefined);
-      if (later) void rest(film.current!, opened);
+      if (later) rest(required(film.current), opened).catch(console.error);
       const made = await opened;
       if (!made) return;
       if (gone.signal.aborted) return made.close();
@@ -254,18 +260,18 @@ export function Recording(props: {
       // The picture has as many pixels as the screen has there. One more or less, and the browser would stretch it, which
       // makes fine lines shimmer.
       const size = (exact?: ResizeObserverSize) => {
-        const { left, right, width, height } = canvas.current!.getBoundingClientRect(),
+        const { left, right, width, height } = required(canvas.current).getBoundingClientRect(),
           dots = devicePixelRatio;
         if (!width) return;
         const across = exact?.inlineSize ?? Math.round(right * dots) - Math.round(left * dots);
         // Not `devicePixelRatio`, which can differ from the size that the browser gives, as on a simulated phone.
         made.resize(across, exact?.blockSize ?? Math.round(height * dots), across / width);
       };
-      watch = new ResizeObserver(([e]) => size(e!.devicePixelContentBoxSize?.[0]));
+      watch = new ResizeObserver(([e]) => size(e.devicePixelContentBoxSize?.[0]));
       try {
-        watch.observe(canvas.current!, { box: "device-pixel-content-box" });
+        watch.observe(required(canvas.current), { box: "device-pixel-content-box" });
       } catch {
-        watch.observe(canvas.current!); // Safari, which does not say when the window goes to a screen with other pixels
+        watch.observe(required(canvas.current)); // Safari, which does not say when the window goes to a screen with other pixels
         const moved = () => {
           if (gone.signal.aborted) return;
           size();
@@ -302,19 +308,23 @@ export function Recording(props: {
   }, [file]);
   useEffect(() => wave.current?.look(like), [ready, like]);
 
+  const editable = !!editing;
   const value = editing?.value,
     chosen = editing?.chosen ?? -1;
   useEffect(() => {
-    wave.current?.sections(value ?? [], chosen, !!editing);
-  }, [ready, value, chosen, !editing]);
+    wave.current?.sections(value ?? [], chosen, editable);
+  }, [ready, value, chosen, editable]);
   const at = value?.[chosen];
-  useEffect(() => {
+  const reveal = useEffectEvent(() => {
     if (!at) return;
     wave.current?.reveal(at.from, at.to);
     // The picture shows what the person has asked for.
     if (video && player && !player.playing && !during(at, player.now())) player.seek(at.from);
-  }, [ready, editing?.asked]);
-  useEffect(() => editing?.onBegun?.(!!pending), [!!pending]);
+  });
+  useEffect(() => reveal(), [ready, editing?.asked]);
+  const onBegun = useEffectEvent((value: boolean) => editing?.onBegun?.(value));
+  const hasPending = !!pending;
+  useEffect(() => onBegun(hasPending), [hasPending]);
 
   // The time changes with every picture, so it goes past React.
   const playing = !!player?.playing;
@@ -334,7 +344,7 @@ export function Recording(props: {
     step();
     return () => cancelAnimationFrame(frame);
   });
-  useEffect(() => listen(canvas.current!, () => wave.current), []);
+  useEffect(() => listen(required(canvas.current), () => wave.current), []);
 
   function toggle() {
     if (player?.playing) player.stop();
@@ -346,7 +356,7 @@ export function Recording(props: {
     const s = player.now();
     if (begun === null) return setBegun(s);
     // A tap at the same place takes it back. A region would be lost by that, so it waits.
-    const e = editor.current!,
+    const e = required(editor.current),
       ptr = e.mark(begun, s);
     if (!ptr) return pending ? undefined : setBegun(null);
     setBegun(null);
@@ -367,7 +377,7 @@ export function Recording(props: {
     return region ? [{ n, region, chosen: n === chosen && !pending }] : [];
   });
   if (pending) boxes.push({ n: -1, region: pending, chosen: true });
-  const another = () => prefer({ look: LOOKS[(LOOKS.indexOf(like.look) + 1) % LOOKS.length]! });
+  const another = () => prefer({ look: LOOKS[(LOOKS.indexOf(like.look) + 1) % LOOKS.length] });
   function key(e: KeyboardEvent) {
     if (!player || e.ctrlKey || e.metaKey || e.altKey) return;
     const [from, to] = wave.current?.view ?? [0, player.seconds],
@@ -392,7 +402,7 @@ export function Recording(props: {
     };
     if (!does[e.key]) return;
     e.preventDefault();
-    does[e.key]!();
+    does[e.key]();
   }
 
   if (error)
@@ -419,8 +429,10 @@ export function Recording(props: {
           onTap={toggle}
           onDraw={drawn}
           onChoose={(n) => n >= 0 && editing?.choose(n)}
-          onChange={(n, region) => (n < 0 ? setPending(region) : editing?.put(n, { ...value![n]!, region }, true))}
-          onRemove={(n) => (n < 0 ? discard() : editing?.put(n, { ...value![n]!, region: undefined }, true))}
+          onChange={(n, region) =>
+            n < 0 ? setPending(region) : editing?.put(n, { ...required(value)[n], region }, true)
+          }
+          onRemove={(n) => (n < 0 ? discard() : editing?.put(n, { ...required(value)[n], region: undefined }, true))}
         />
       )}
       <div className="relative h-44 overflow-hidden rounded-lg border bg-card">

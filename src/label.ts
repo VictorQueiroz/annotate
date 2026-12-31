@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 // Models that run on this computer and label tasks. Nothing is sent anywhere else, and other addresses are refused.
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -71,7 +72,7 @@ export function promptFor(head: Omit<Job, "tasks">, task: Task, folder: string):
   }
   for (const m of task.media ?? []) lines.push(`Image${m.alt ? `: ${m.alt}` : ""}`);
   for (const q of questions) {
-    const f = head.fields.find((x) => x.key === q.key)!,
+    const f = required(head.fields.find((x) => x.key === q.key)),
       labels = new Map(optionsOf(f, task).map((o) => [o.value, o.label]));
     const how = { choice: "choose one", flags: "choose all that apply, or none", text: "write a short text" }[q.type];
     lines.push("", `Question "${f.key}": ${f.ask} (${how})`, ...q.options.map((v) => `- ${v}: ${labels.get(v)}`));
@@ -108,18 +109,27 @@ async function apple(program: string): Promise<Labeller> {
   let ended: Error | undefined;
   const end = (why: string) => {
     ended ??= new Error(why);
-    waiting.splice(0).forEach((w) => w.fail(ended!));
+    waiting.splice(0).forEach((w) => w.fail(required(ended)));
   };
-  const next = () =>
-    new Promise<any>((done, fail) => {
+  const next = <T>() =>
+    new Promise<T>((done, fail) => {
       if (ended) return fail(ended);
-      waiting.push({ done: (l) => done(JSON.parse(l)), fail });
+      waiting.push({
+        done: (l) => {
+          try {
+            done(JSON.parse(l) as T);
+          } catch (e) {
+            fail(e);
+          }
+        },
+        fail,
+      });
     });
   lines.on("line", (l) => waiting.shift()?.done(l));
   child.on("error", (e) => end(`the model program did not start: ${e.message}`));
   child.on("exit", () => end("the model program stopped"));
   child.stdin.on("error", () => {});
-  const hello = await next();
+  const hello = await next<{ ready: boolean; why?: string; model: string }>();
   if (!hello.ready) {
     child.kill();
     throw new Error(`Apple's model is not available on this Mac: ${hello.why}`);
@@ -127,7 +137,7 @@ async function apple(program: string): Promise<Labeller> {
   return {
     model: hello.model,
     async label(prompt) {
-      const reply = next();
+      const reply = next<{ fatal?: boolean; error?: string }>();
       child.stdin.write(JSON.stringify({ ...prompt, sure: HOW_SURE }) + "\n");
       const r = await reply;
       if (r.fatal) throw new Error(r.error);
@@ -168,7 +178,7 @@ async function local(address: string, name?: string): Promise<Labeller> {
   if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
     throw new Error("the model has to run on this computer, so its address must be localhost or 127.0.0.1");
   const base = url.href.replace(/\/+$/, "").replace(/\/v1$/, "") + "/v1";
-  const call = async (path: string, body?: object) => {
+  const call = async <T>(path: string, body?: object) => {
     const r = await fetch(base + path, {
       redirect: "error",
       ...(body && {
@@ -179,19 +189,19 @@ async function local(address: string, name?: string): Promise<Labeller> {
       signal: AbortSignal.timeout(600_000),
     });
     if (!r.ok) throw new Error(`the model answered ${r.status}: ${(await r.text()).slice(0, 200)}`);
-    return (await r.json()) as any;
+    return (await r.json()) as T;
   };
   if (!name) {
-    const { data } = await call("/models").catch((e: Error) => {
+    const { data } = await call<{ data: { id: string }[] }>("/models").catch((e: Error) => {
       throw new Error(`no model answers at ${address}: ${(e.cause as Error)?.message ?? e.message}`);
     });
     if (!data?.length) throw new Error(`no model is loaded at ${address}`);
-    if (data.length > 1) throw new Error(`choose a model with --name: ${data.map((d: any) => d.id).join(", ")}`);
+    if (data.length > 1) throw new Error(`choose a model with --name: ${data.map((d) => d.id).join(", ")}`);
     name = data[0].id as string;
   }
   const ask = async (messages: object[], properties: Record<string, object>, large: boolean) => {
     const schema = { type: "object", properties, required: Object.keys(properties), additionalProperties: false };
-    const r = await call("/chat/completions", {
+    const r = await call<{ choices?: { message?: { content?: string } }[] }>("/chat/completions", {
       model: name,
       messages,
       temperature: 0,
@@ -200,13 +210,13 @@ async function local(address: string, name?: string): Promise<Labeller> {
     });
     const text: string = r.choices?.[0]?.message?.content ?? "";
     try {
-      return { text, json: JSON.parse(text) };
+      return { text, json: JSON.parse(text) as Record<string, unknown> };
     } catch {
       throw new Unable("the model's reply was not JSON");
     }
   };
   return {
-    model: name.split("/").at(-1)!,
+    model: required(name.split("/").at(-1)),
     async label(prompt) {
       const images = await Promise.all(
         prompt.images.map(async (path) => {

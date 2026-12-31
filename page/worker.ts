@@ -2,7 +2,7 @@
 import { worker, type Job } from "./jobs";
 
 const post = (message: unknown, give: Transferable[] = []) =>
-  (self as unknown as { postMessage(m: unknown, give: Transferable[]): void }).postMessage(message, give);
+  (self as typeof self & { postMessage(m: unknown, give: Transferable[]): void }).postMessage(message, give);
 let does: ReturnType<typeof worker>;
 self.onmessage = async ({ data }: MessageEvent) => {
   if (data instanceof WebAssembly.Module) {

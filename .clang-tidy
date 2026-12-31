@@ -12,5 +12,5 @@ Checks: >
   performance-for-range-copy,
   performance-unnecessary-copy-initialization,
   modernize-use-nullptr
-WarningsAsErrors: '*'
-HeaderFilterRegex: '(^|/)native/(src|test|vulkan)/'
+WarningsAsErrors: "*"
+HeaderFilterRegex: "(^|/)native/(src|test|vulkan)/"

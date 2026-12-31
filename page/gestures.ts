@@ -71,12 +71,12 @@ export function listen(canvas: HTMLCanvasElement, wave: () => Wave | null): () =
     const first = !down.size;
     if (first) {
       whose = "nobody";
-      const t = e.changedTouches[0]!;
+      const t = e.changedTouches[0];
       began = { x: t.clientX, y: t.clientY, time: e.timeStamp };
     }
     if (whose === "page") return;
     // An edge and the part below are there to be moved, and two fingers zoom. None of it can mean the page.
-    if (e.targetTouches.length > 1 || (first && w.grabs(...place(e.changedTouches[0]!)))) whose = "wave";
+    if (e.targetTouches.length > 1 || (first && w.grabs(...place(e.changedTouches[0])))) whose = "wave";
     if (whose === "wave" && e.cancelable) e.preventDefault();
     for (const t of e.changedTouches) {
       down.add(t.identifier);
@@ -85,7 +85,7 @@ export function listen(canvas: HTMLCanvasElement, wave: () => Wave | null): () =
   });
   on<TouchEvent>("touchmove", (e, w) => {
     if (whose === "nobody") {
-      const t = e.changedTouches[0]!,
+      const t = e.changedTouches[0],
         x = Math.abs(t.clientX - began.x),
         y = Math.abs(t.clientY - began.y);
       // Sideways, or after it was held for a moment, it means the waveform. Up or down, it means the page.
@@ -166,7 +166,7 @@ export function touch(picture: HTMLElement, hand: Hand): () => void {
   const same = (e: TouchEvent) => [...e.changedTouches].find((t) => t.identifier === id);
   on<TouchEvent>("touchstart", (e) => {
     if (id !== undefined) return;
-    const t = e.changedTouches[0]!,
+    const t = e.changedTouches[0],
       target = t.target as Element;
     id = t.identifier;
     mine = !!target.closest("[data-grab]");

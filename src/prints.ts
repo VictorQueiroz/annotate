@@ -71,8 +71,8 @@ const APART = 12,
   CAST = 16;
 /** What most of the cells have in common. */
 function castOf(a: Uint8Array, b: Uint8Array): number {
-  const all = a.map((v, i) => 128 + Math.max(-128, Math.min(127, b[i]! - v))).sort();
-  return Math.max(-CAST, Math.min(CAST, all[all.length >> 1]! - 128));
+  const all = a.map((v, i) => 128 + Math.max(-128, Math.min(127, b[i] - v))).sort();
+  return Math.max(-CAST, Math.min(CAST, all[all.length >> 1] - 128));
 }
 
 /** The mean brightness of each cell, and its colour in cells twice as large. `rgba` is a square picture. */
@@ -84,12 +84,12 @@ export function lookOf(rgba: Uint8ClampedArray | Uint8Array, cells: number): str
     red = new Float64Array(half * half);
   for (let y = 0, i = 0; y < side; y++)
     for (let x = 0; x < side; x++, i += 4) {
-      const [r, g, b] = [rgba[i]!, rgba[i + 1]!, rgba[i + 2]!],
+      const [r, g, b] = [rgba[i], rgba[i + 1], rgba[i + 2]],
         l = 0.299 * r + 0.587 * g + 0.114 * b,
         large = Math.floor(y / DOTS / 2) * half + Math.floor(x / DOTS / 2);
-      light[Math.floor(y / DOTS) * cells + Math.floor(x / DOTS)]! += l;
-      blue[large]! += (b - l) * 0.564;
-      red[large]! += (r - l) * 0.713;
+      light[Math.floor(y / DOTS) * cells + Math.floor(x / DOTS)] += l;
+      blue[large] += (b - l) * 0.564;
+      red[large] += (r - l) * 0.713;
     }
   const mean = (all: Float64Array, n: number, zero: number) => [...all].map((v) => Math.round(v / n + zero));
   const dots = DOTS * DOTS;
@@ -111,7 +111,7 @@ export function lookApart(before: string, now: string): Region | null {
   let [left, top, right, bottom] = [1, 1, 0, 0];
   for (let i = 0; i < a.length; i++) {
     const kind = i < small ? 0 : i < small + half * half ? 1 : 2;
-    if (Math.abs(b[i]! - a[i]! - cast[kind]!) <= APART) continue;
+    if (Math.abs(b[i] - a[i] - cast[kind]) <= APART) continue;
     const across = kind ? half : cells,
       n = kind ? (i - small) % (half * half) : i,
       [x, y] = [n % across, Math.floor(n / across)];
@@ -160,18 +160,18 @@ export async function soundOf(
       sum = [0, 0, 0, 0];
     for (let i = first; i < last; i++) {
       let v = 0;
-      for (const c of channels) v += c[i]!;
+      for (const c of channels) v += c[i];
       v /= channels.length;
       let under = 0;
       for (let b = 0; b < EDGES.length; b++) {
-        low[b]! += part[b]! * (v - low[b]!);
-        sum[b]! += (low[b]! - under) ** 2;
-        under = low[b]!;
+        low[b] += part[b] * (v - low[b]);
+        sum[b] += (low[b] - under) ** 2;
+        under = low[b];
       }
-      sum[3]! += (v - under) ** 2;
+      sum[3] += (v - under) ** 2;
     }
     for (let b = 0; b < BANDS; b++) {
-      const loud = 10 * Math.log10(sum[b]! / Math.max(1, last - first) + 1e-12);
+      const loud = 10 * Math.log10(sum[b] / Math.max(1, last - first) + 1e-12);
       out[n * BANDS + b] = Math.max(0, Math.min(255, Math.round((loud - LOWEST) * 2)));
     }
     if ((work += last - first) > 1 << 17) {

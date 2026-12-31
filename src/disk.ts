@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { randomBytes } from "node:crypto";
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -28,14 +29,14 @@ export function disk(path: string, make = false): Storage {
   // The last part changes with every write, also when a program sets the time of the file back.
   const info = async (name: string): Promise<Info | undefined> => {
     const s = await stat(at(name)).catch((e) => {
-      if (e.code !== "ENOENT" && e.code !== "ENOTDIR") throw e;
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT" && (e as NodeJS.ErrnoException).code !== "ENOTDIR") throw e;
     });
     return s?.isFile() ? { version: `${s.size}:${s.mtimeMs}:${s.ctimeMs}`, size: s.size } : undefined;
   };
   // A folder can go away while its parent is read. Any other failure must not look like an empty folder.
   const entries = (dir: string) =>
     readdir(at(dir), { withFileTypes: true }).catch((e) => {
-      if (e.code !== "ENOENT") throw e;
+      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
       return [];
     });
   async function* walk(dir: string): AsyncGenerator<Folder> {
@@ -90,7 +91,7 @@ export function disk(path: string, make = false): Storage {
     },
     async write(name, data) {
       await put(at(name), data);
-      return (await info(name))!.version;
+      return required(await info(name)).version;
     },
   };
 }

@@ -165,7 +165,14 @@ export function Intro() {
     to: (j: JobInfo) => unknown,
   ): [string, () => void] | undefined => {
     const job = jobs.find(has);
-    return job && [label(job), () => void to(job)];
+    return (
+      job && [
+        label(job),
+        () => {
+          to(job);
+        },
+      ]
+    );
   };
   const inJob = (j: JobInfo) => `Open “${j.title}”`;
   return (

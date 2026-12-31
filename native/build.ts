@@ -14,7 +14,7 @@ const run = (command: string, ...args: string[]) =>
   execFileSync(command, args, { cwd: here, env, stdio: ["ignore", "inherit", "inherit"] });
 
 for (const preset of ["test", "wasm"]) {
-  run("cmake", "--preset", preset);
+  run("cmake", "--preset", preset, "-DANNOTATE_TIDY=ON");
   run("cmake", "--build", "--preset", preset);
 }
 run("ctest", "--preset", "test");

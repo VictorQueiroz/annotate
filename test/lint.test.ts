@@ -3,7 +3,11 @@ import { test } from "node:test";
 import { ESLint } from "eslint";
 
 await test("the project rejects unsafe escape hatches and discarded promises", async () => {
-  const eslint = new ESLint();
+  // In CI the parser normally reuses immutable on-disk source files.
+  // This probe needs the in-memory text rather than the actual module.
+  const eslint = new ESLint({
+    overrideConfig: { languageOptions: { parserOptions: { disallowAutomaticSingleRunInference: true } } },
+  });
   const [result] = await eslint.lintText(
     `declare const value: string | undefined;
     value!;
@@ -28,7 +32,7 @@ await test("the project rejects unsafe escape hatches and discarded promises", a
   ] as const) {
     assert.ok(
       result.messages.some((m) => m.line === line && m.ruleId === rule && m.severity === 2),
-      rule,
+      rule + ": " + JSON.stringify(result.messages),
     );
   }
 });
